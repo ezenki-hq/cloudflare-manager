@@ -42,20 +42,13 @@ export function buildInstallRun(input: InstallInput & { managerId: string; comma
           interval_seconds: 10, timeout_seconds: 3, start_period_seconds: 15, retries: 3, wait_timeout_seconds: 180,
         },
       },
-    },
-    chronjobs: {
       "oauth-state-ttl": {
-        timer: "* * * * *",
-        services: {
-          prune: {
-            image: input.stateTTLImage,
-            connections: [{ type: "Connection", data: { resource: resourceId, connection: connectionId } }],
-            environment: {
-              MANAGER_ID: managerId,
-              MANAGER_API: managerAPI,
-              MANAGER_PASSWORD: `[[secret:connection:${connectionId}:COMMANDER_PASSWORD]]`,
-            },
-          },
+        image: input.stateTTLImage,
+        connections: [{ type: "Connection", data: { resource: resourceId, connection: connectionId } }],
+        environment: {
+          MANAGER_ID: managerId,
+          MANAGER_API: managerAPI,
+          MANAGER_PASSWORD: `[[secret:connection:${connectionId}:COMMANDER_PASSWORD]]`,
         },
       },
     },

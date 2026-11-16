@@ -14,10 +14,10 @@ describe("initial installer", () => {
     expect(metadata.values_version).toBe(1);
     expect(metadata.services["generate-jwt-secret"]).toMatchObject({ role:"runner", command:["generate-jwt-secret"], stream_output:false, capture_variables:[{stream:"stdout",pattern:"(?P<JWT_SECRET>[A-Za-z0-9_-]{43})"}] });
     expect(metadata.services["cloudflare-manager"]).toMatchObject({ depends_on:["generate-jwt-secret"], connections:[{type:"Connection",data:{resource:"commander-resource",connection:"connection-id"}}], environment:{ MANAGER_ID:"manager-uuid", MANAGER_API:commander.managerAPI, MANAGER_PASSWORD:"[[secret:connection:connection-id:COMMANDER_PASSWORD]]", JWT_SECRET:"[[variable:JWT_SECRET]]" }, health_check:{ test:["CMD","/app/cloudflare-manager","healthcheck"], log_health_output:true, log_container_output:true } });
-    expect(metadata.services).not.toHaveProperty("oauth-state-ttl");
-    expect(metadata.chronjobs["oauth-state-ttl"]).toEqual({ timer:"* * * * *", services:{ prune:{ image:input.stateTTLImage, connections:[{type:"Connection",data:{resource:"commander-resource",connection:"connection-id"}}], environment:{ MANAGER_ID:"manager-uuid", MANAGER_API:commander.managerAPI, MANAGER_PASSWORD:"[[secret:connection:connection-id:COMMANDER_PASSWORD]]" } } } });
-    expect(Object.keys(metadata.chronjobs["oauth-state-ttl"].services.prune).sort()).toEqual(["connections","environment","image"].sort());
-    expect(options.action).toBe("install"); expect(metadata).not.toHaveProperty("remove_chronjobs");
+    expect(metadata.services["oauth-state-ttl"]).toEqual({ image:input.stateTTLImage, connections:[{type:"Connection",data:{resource:"commander-resource",connection:"connection-id"}}], environment:{ MANAGER_ID:"manager-uuid", MANAGER_API:commander.managerAPI, MANAGER_PASSWORD:"[[secret:connection:connection-id:COMMANDER_PASSWORD]]" } });
+    expect(metadata.services["oauth-state-ttl"]).not.toHaveProperty("role");
+    expect(metadata).not.toHaveProperty("chronjobs");
+    expect(options.action).toBe("install");
     expect(metadata.object_hooks[0]).toMatchObject({ kind:"container",name:"cloudflare-manager",create:{after:{query:"UPSERT manager_settings:current SET jwt_secret = $jwt_secret",bindings:{jwt_secret:"[[variable:JWT_SECRET]]"}}} });
     expect(JSON.stringify(options)).not.toContain("oauth-client"); expect(JSON.stringify(options)).not.toContain("COMMANDER_ORIGIN");
   });

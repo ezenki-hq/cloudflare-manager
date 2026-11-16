@@ -7,7 +7,9 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/ezenki-hq/cloudflare-manager/backend/internal/auth"
@@ -15,10 +17,16 @@ import (
 )
 
 func main() {
-	if err := run(context.Background(), os.Getenv, os.Stdout); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, os.Getenv, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+type statePruner interface {
+	Prune(context.Context, time.Time) (int, error)
 }
 
 func run(ctx context.Context, getenv func(string) string, stdout io.Writer) error {
@@ -42,12 +50,43 @@ func run(ctx context.Context, getenv func(string) string, stdout io.Writer) erro
 	if err != nil {
 		return errors.New("OAuth state cleanup could not be configured")
 	}
-	pruneCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
-	count, err := store.Prune(pruneCtx, time.Now())
-	cancel()
-	if err != nil {
-		return fmt.Errorf("prune expired OAuth states: %w", err)
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	return prunePeriodically(ctx, store, ticker.C, time.Now, stdout)
+}
+
+func prunePeriodically(ctx context.Context, store statePruner, ticks <-chan time.Time, now func() time.Time, stdout io.Writer) error {
+	prune := func() error {
+		if err := ctx.Err(); err != nil {
+			return nil
+		}
+		pruneCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+		count, err := store.Prune(pruneCtx, now())
+		cancel()
+		if ctx.Err() != nil {
+			return nil
+		}
+		if err != nil {
+			_, writeErr := fmt.Fprintln(stdout, "OAuth state cleanup failed; will retry on the next interval.")
+			return writeErr
+		}
+		_, err = fmt.Fprintf(stdout, "Removed %d expired OAuth states.\n", count)
+		return err
 	}
-	_, err = fmt.Fprintf(stdout, "Removed %d expired OAuth states.\n", count)
-	return err
+	if err := prune(); err != nil {
+		return err
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case _, ok := <-ticks:
+			if !ok {
+				return nil
+			}
+			if err := prune(); err != nil {
+				return err
+			}
+		}
+	}
 }

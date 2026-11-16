@@ -36,7 +36,7 @@ The installer is its own Deploy Commander project. Its only configurable build d
 | Variable | Purpose |
 | --- | --- |
 | `VITE_BACKEND_IMAGE` | Manager service image to install; defaults to `ezenki/cloudflare-manager:latest` |
-| `VITE_STATE_TTL_IMAGE` | One-shot expired OAuth-state cleanup image; defaults to `ezenki/cloudflare-manager-state-ttl:latest` |
+| `VITE_STATE_TTL_IMAGE` | Persistent expired OAuth-state pruner service image; defaults to `ezenki/cloudflare-manager-state-ttl:latest` |
 | `VITE_RUNNER_IMAGE` | Values-capable Deploy Commander runner; defaults to `ezenki/deploy-commander-runner:latest` |
 
 The installer first checks for a valid connection to the reserved Commander resource. If one is missing, create it from the installer and approve it in Deploy Commander. Install becomes available after approval and the `COMMANDER_PASSWORD` secret check; the Install action rechecks the approved connection before starting the run. The optional OAuth client ID can be saved from the installer or frontend settings. The OAuth callback is the manager's HTTPS origin plus `/auth/callback` and must be registered on the Cloudflare client.
@@ -64,7 +64,7 @@ npm run build
 
 ### Build the service image
 
-The Go service image contains only `frontend/dist` at `/app/frontend/dist`; it does not contain or publish the installer. The service and the one-shot TTL image run as UID 65532 on `gcr.io/distroless/static-debian12:nonroot`. Build the local targets with `docker build --target service -t cloudflare-manager:local .` and `docker build --target state-ttl -t cloudflare-manager-state-ttl:local .`. `build.sh` builds and pushes both `ezenki/cloudflare-manager:latest` and `ezenki/cloudflare-manager-state-ttl:latest` for the same default platforms. Set `IMAGE`, `STATE_TTL_IMAGE`, `TAG`, or `PLATFORMS` to change image names, the shared tag, or target platforms. The installer accepts tagged references, including `latest`, and SHA-256 digests.
+The Go service image contains only `frontend/dist` at `/app/frontend/dist`; it does not contain or publish the installer. The service and the persistent state-pruner image run as UID 65532 on `gcr.io/distroless/static-debian12:nonroot`. Build the local targets with `docker build --target service -t cloudflare-manager:local .` and `docker build --target state-ttl -t cloudflare-manager-state-ttl:local .`. `build.sh` builds and pushes both `ezenki/cloudflare-manager:latest` and `ezenki/cloudflare-manager-state-ttl:latest` for the same default platforms. Set `IMAGE`, `STATE_TTL_IMAGE`, `TAG`, or `PLATFORMS` to change image names, the shared tag, or target platforms. The installer accepts tagged references, including `latest`, and SHA-256 digests.
 
 The installer defaults to `latest` tags for the manager service, TTL image, and Deploy Commander runner. It accepts tagged image references, including `latest`, and SHA-256 digests.
 
@@ -74,7 +74,7 @@ Open the published installer inside Deploy Commander, create and approve the Com
 
 Use an HTTPS custom hostname for production. The OAuth callback is derived from the current browser origin. Local HTTP origins are supported for development; keep production on HTTPS. The access cookie is host-only, `HttpOnly`, and `SameSite=Lax`, while the opaque handle lets the embedded frontend make signed requests when its browser context does not send cookies. A raw internal HTTP alias works for runner-to-service traffic and is not the public OAuth origin.
 
-The install run also declares the `oauth-state-ttl` chronjob with timer `* * * * *` (UTC). It launches the TTL image once per minute with the same manager ID, Commander API, Commander connection, and `COMMANDER_PASSWORD` secret reference used by the manager. The command verifies that the Commander credentials resolve to the configured manager, deletes expired rows from `oauth_pending_state`, prints a safe removal count, and exits. Callback expiry checks still reject expired state if cleanup is delayed. The runner and its paired `ezenki/deploy-commander-chronjob` scheduler image must support chronjobs; the runner requires a local Unix Docker socket. Full top-level teardown stops the scheduler. See the [runner chronjob contract](docs/integrations/DEPLOYMENT_RUNNER_IMPLEMENTATION_GUIDE.md#chronjobs) for prerequisites and supported fields.
+The install run deploys `oauth-state-ttl` as a persistent service using the separate TTL image and the same manager ID, Commander API, Commander connection, and `COMMANDER_PASSWORD` secret reference used by the manager. The pruner verifies the Commander identity, cleans expired rows from `oauth_pending_state` immediately on startup, then runs every minute in the same container. Cleanup failures are logged safely and retried at the next interval; SIGINT and SIGTERM stop the service cleanly. Callback expiry checks reject expired state even if cleanup is delayed. Full top-level teardown removes the pruner service with the manager.
 
 After installation, the manager redirects to its bundled frontend. Sign in with Cloudflare, select an account and R2 jurisdiction, then manage buckets and custom CDN domains. Track a bucket to create its Deploy Commander resource. Create an application connection to provision one bucket-scoped S3 credential pair. Secrets are stored only through Deploy Commander secret RPC and are never returned in manager metadata. Revoking a connection revokes its Cloudflare token and deletes its stored secrets. See the [Cloudflare Manager integration guide](CLOUDFLARE_MANAGER_INTEGRATION_GUIDE.md) for other manager authors.
 
@@ -105,7 +105,7 @@ cd ../frontend && npm ci && npm test -- --run && npm run build
 cd ../backend && go test ./... && go vet ./...
 ```
 
-Override the installer image defaults with `VITE_BACKEND_IMAGE`, `VITE_STATE_TTL_IMAGE`, or `VITE_RUNNER_IMAGE` when building. The backend service requires the manager and secret environment variables shown above; the TTL command requires `MANAGER_ID`, `MANAGER_API`, and `MANAGER_PASSWORD` and runs once per invocation. A cleanup failure exits nonzero and should appear in that scheduled container's logs without printing the password or OAuth contents.
+Override the installer image defaults with `VITE_BACKEND_IMAGE`, `VITE_STATE_TTL_IMAGE`, or `VITE_RUNNER_IMAGE` when building. The backend service requires the manager and secret environment variables shown above; the pruner service requires `MANAGER_ID`, `MANAGER_API`, and `MANAGER_PASSWORD`. It prunes immediately and every minute; cleanup failures are retried on the next interval without printing the password or OAuth contents.
 
 ## Verification gates
 
@@ -118,7 +118,7 @@ Before live use, verify in Deploy Commander staging with disposable Cloudflare r
 5. Load the manager frontend, make the Go API unavailable, directly load `/teardown`, and use **Tear down**. Verify the styled status appears, Commander starts the standard teardown run, the runner clears the redirect, and the manager page reloads into the installer.
 6. Exercise a teardown failure before redirect clearance and verify the manager stays available with the failure status. Record any application access keys and manager-created R2 resource records that remain after teardown; Cloudflare buckets and domains should remain.
 7. Confirm the manager database contains no raw Cloudflare access token and browser JavaScript/session storage contains only the opaque handle, not the token. Verify pending-state fields are encrypted and raw OAuth state/verifier values are absent.
-8. Wait for the one-minute cleanup chronjob to fire. Confirm expired pending-state rows are removed, live rows and unrelated records remain, and a failing cleanup container exits nonzero with safe logs. Verify full teardown stops the scheduler.
+8. Confirm one pruner container remains running across multiple one-minute cleanup passes. Verify expired pending-state rows are removed while live and unrelated rows remain; a transient cleanup failure is retried on the next pass with safe logs. Verify full teardown removes the pruner service. Existing installs that used a chronjob require teardown and reinstall to remove the old scheduler.
 9. If the manager frontend cannot load, delete the manager in Commander and republish the installer, then verify that the installer is available again.
 
 These checks need real Cloudflare and Deploy Commander staging credentials and cannot be established by local unit tests or a container health check alone.
