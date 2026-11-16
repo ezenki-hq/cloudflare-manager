@@ -216,7 +216,9 @@ describe("installer interface", () => {
     await screen.findByText("Commander connection ready");
     fireEvent.click(await screen.findByRole("button", { name: "Install" }));
     await waitFor(() => expect(harness.caller.start).toHaveBeenCalledOnce());
-    expect(((vi.mocked(harness.caller.start).mock.calls[0][0] as any).metadata).chronjobs["oauth-state-ttl"].services.prune.image).toBe(defaults.stateTTLImage);
+    const metadata = (vi.mocked(harness.caller.start).mock.calls[0][0] as any).metadata;
+    expect(metadata.services["oauth-state-ttl"].image).toBe(defaults.stateTTLImage);
+    expect(metadata).not.toHaveProperty("chronjobs");
     expect((screen.getByRole("button", { name: "Installing" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
