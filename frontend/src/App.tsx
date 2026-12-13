@@ -4,7 +4,7 @@ import type { ConnectionResult } from "./contracts";
 import type { ManagerConfig } from "./config";
 import { ManagerInvocationSection } from "@ezenki/deploy-commander-manager-sdk-react";
 import { ConnectView } from "./ConnectView";
-import { inspectRegistration, registerResource, registrations, type RegistrationState } from "./registrations";
+import { inspectRegistration, registerResource, RegistrationUnresolvedError, registrations, type RegistrationState } from "./registrations";
 
 const invocationDefinition = {
   parseMetadata: (value: unknown) => value,
@@ -26,7 +26,10 @@ function RegistrationHome({ wire }: { wire: Wire }): ReactNode {
     setLoading(true);
     setError(null);
     try {
-      setState(await inspectRegistration(wire, definition));
+      const next = await inspectRegistration(wire, definition);
+      if (state?.kind === "unresolved" && ["missing", "legacy", "unresolved"].includes(next.kind)) {
+        setState(next.kind === "unresolved" ? next : { kind: "unresolved" });
+      } else setState(next);
     } catch {
       setError("Commander could not verify this resource registration. Check the manager connection and retry.");
     } finally {
@@ -41,9 +44,10 @@ function RegistrationHome({ wire }: { wire: Wire }): ReactNode {
     setError(null);
     try {
       setState({ kind: "registered", resource: await registerResource(wire, definition, mode) });
-    } catch {
+    } catch (error) {
       setError("Commander could not confirm the registration change. Check registration before trying again.");
-      try { setState(await inspectRegistration(wire, definition)); } catch { setState(null); }
+      if (error instanceof RegistrationUnresolvedError) setState({ kind: "unresolved" });
+      else { try { setState(await inspectRegistration(wire, definition)); } catch { setState(null); } }
     } finally {
       setLoading(false);
     }
@@ -81,6 +85,7 @@ function RegistrationHome({ wire }: { wire: Wire }): ReactNode {
           </section>
         )}
         {state?.kind === "conflict" && <p role="alert" className="dcmsdk-alert">More than one resource matches this registration. Resolve the conflict in Commander before continuing.</p>}
+        {state?.kind === "unresolved" && <section aria-label="Unresolved resource registration"><h2>Registration outcome unresolved</h2><p role="alert">A registration change may have completed. Check registration before taking another action.</p><button className="dcmsdk-button dcmsdk-button-secondary" type="button" disabled={loading} onClick={() => void refresh()}>Check registration</button></section>}
         {!state && !loading && <button className="dcmsdk-button dcmsdk-button-secondary" type="button" onClick={() => void refresh()}>Check registration</button>}
       </div>
     </main>

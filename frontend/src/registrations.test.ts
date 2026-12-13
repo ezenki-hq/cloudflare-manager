@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Wire } from "@ezenki/deploy-commander-installer-interface";
-import { inspectRegistration, registerResource, registrations, resolveRequest, type ResourceRegistration } from "./registrations";
+import { inspectRegistration, registerResource, registrations, resolveActionRequest, resolveRequest, type ResourceRegistration } from "./registrations";
 
 const owner = "cloudflare-manager";
 const definition: ResourceRegistration = {
@@ -104,6 +104,28 @@ describe("Cloudflare resource registration", () => {
     });
   });
 
+  it("routes another resource kind through the same resource-ID envelope and an injected action handler", async () => {
+    const database: ResourceRegistration = { key: "postgres-primary", kind: "database", name: "Primary Database", external: true, labels: {}, actions: ["connect"] };
+    const dbResource = resource("db-resource", { registrationKey: database.key, actions: ["connect"] });
+    dbResource.resource.name = database.name;
+    dbResource.resource.type = database.kind;
+    dbResource.config.name = database.name;
+    dbResource.config.resource_type = database.kind;
+    const wire = fakeWire({
+      getManager: { ok: true, result: owner },
+      getCallingManager: { ok: true, result: "consumer" },
+      getResource: { ok: true, result: dbResource },
+    });
+    const handler = vi.fn((metadata: Record<string, unknown>) => ({ schema: "postgres", role: metadata.role }));
+    await expect(resolveActionRequest(
+      wire,
+      { action: "connect", resource: "db-resource", metadata: { role: "read-only" } },
+      [database],
+      { "database:connect": handler },
+    )).resolves.toMatchObject({ action: "connect", resourceId: "db-resource", registration: database, options: { schema: "postgres", role: "read-only" } });
+    expect(handler).toHaveBeenCalledExactlyOnceWith({ role: "read-only" });
+  });
+
   it("rejects unsupported actions before discovering extensions", async () => {
     const wire = fakeWire({
       getManager: { ok: true, result: owner },
@@ -126,5 +148,16 @@ describe("Cloudflare resource registration", () => {
       getResource: { ok: true, result: foreign },
     });
     await expect(resolveRequest(wire, { action: "connect", resource: "r2", metadata: { access: "read-write" } })).rejects.toThrow();
+  });
+
+  it("keeps an uncertain resource create unresolved after an empty readback instead of allowing a duplicate", async () => {
+    const wire = fakeWire({
+      getManager: { ok: true, result: owner },
+      getMyResources: () => ({ ok: true, result: { items: [], total: 0, offset: 0, limit: 50 } }),
+      createResource: () => { throw new Error("response lost"); },
+    });
+    await expect(registerResource(wire, definition, "create")).rejects.toThrow(/outcome is unresolved/i);
+    expect(wire.sendRPC).toHaveBeenCalledWith(expect.objectContaining({ request: "createResource" }));
+    expect(wire.sendRPC).toHaveBeenCalledTimes(4);
   });
 });
