@@ -34,6 +34,17 @@ describe("manager request contract", () => {
   ])("rejects invalid envelope %j", (value) => {
     expect(() => parseManagerRequest(value)).toThrow();
   });
+
+  it("rejects identity fields inherited from a prototype", () => {
+    const inherited = Object.create({ action: "connect", resource: "r1", metadata: {} });
+    expect(() => parseManagerRequest(inherited)).toThrow();
+
+    const jsonRecord = Object.create(null);
+    jsonRecord.action = "connect";
+    jsonRecord.resource = "r1";
+    jsonRecord.metadata = {};
+    expect(parseManagerRequest(jsonRecord)).toMatchObject({ action: "connect", resource: "r1" });
+  });
 });
 
 describe("S3 connect options", () => {
@@ -52,6 +63,15 @@ describe("S3 connect options", () => {
     "rejects invalid S3 request options %j",
     (value) => expect(() => parseS3ConnectOptions(value)).toThrow(),
   );
+
+  it("requires own JSON fields", () => {
+    const inheritedAccess = Object.create({ access: "read-write" });
+    expect(() => parseS3ConnectOptions(inheritedAccess)).toThrow();
+
+    const inheritedCdn = Object.create({ cdnRequired: true });
+    inheritedCdn.access = "read-only";
+    expect(() => parseS3ConnectOptions(inheritedCdn)).toThrow();
+  });
 });
 
 describe("S3 connection schema", () => {

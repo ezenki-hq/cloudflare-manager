@@ -36,7 +36,13 @@ const requiredConnectionKeys = [
 ] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return (prototype === Object.prototype || prototype === null) && Object.getOwnPropertySymbols(value).length === 0;
+}
+
+function hasOwn(value: Record<string, unknown>, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(value, key);
 }
 
 function requireNonblankString(value: unknown, name: string): asserts value is string {
@@ -46,13 +52,16 @@ function requireNonblankString(value: unknown, name: string): asserts value is s
 }
 
 function assertOnlyKeys(value: Record<string, unknown>, keys: readonly string[], name: string): void {
-  const unknown = Object.keys(value).find((key) => !keys.includes(key));
+  const unknown = Reflect.ownKeys(value).find((key) => typeof key !== "string" || !keys.includes(key));
   if (unknown) throw new TypeError(`${name} contains an unsupported field`);
 }
 
 export function parseManagerRequest(value: unknown): ManagerRequest {
   if (!isRecord(value)) throw new TypeError("Request must be an object");
   assertOnlyKeys(value, ["action", "resource", "metadata"], "Request");
+  if (!hasOwn(value, "action") || !hasOwn(value, "resource") || !hasOwn(value, "metadata")) {
+    throw new TypeError("Request must contain its own action, resource, and metadata fields");
+  }
   requireNonblankString(value.action, "action");
   requireNonblankString(value.resource, "resource");
   if (!isRecord(value.metadata)) throw new TypeError("metadata must be an object");
@@ -62,20 +71,22 @@ export function parseManagerRequest(value: unknown): ManagerRequest {
 export function parseS3ConnectOptions(value: unknown): S3ConnectOptions {
   if (!isRecord(value)) throw new TypeError("Connect metadata must be an object");
   assertOnlyKeys(value, ["access", "cdnRequired"], "Connect metadata");
+  if (!hasOwn(value, "access")) throw new TypeError("Connect metadata must contain its own access field");
   if (value.access !== "read-only" && value.access !== "read-write") {
     throw new TypeError("access must be read-only or read-write");
   }
-  if (value.cdnRequired !== undefined && typeof value.cdnRequired !== "boolean") {
+  const cdnRequired = hasOwn(value, "cdnRequired") ? value.cdnRequired : false;
+  if (typeof cdnRequired !== "boolean") {
     throw new TypeError("cdnRequired must be a boolean");
   }
-  return { access: value.access, cdnRequired: value.cdnRequired ?? false };
+  return { access: value.access, cdnRequired };
 }
 
 export function parseS3Connection(value: unknown): S3Connection {
   if (!isRecord(value)) throw new TypeError("S3 connection must be an object");
   assertOnlyKeys(value, [...requiredConnectionKeys, "cdnDomain", "sessionToken"], "S3 connection");
   for (const key of requiredConnectionKeys) {
-    if (!(key in value)) throw new TypeError(`S3 connection is missing ${key}`);
+    if (!hasOwn(value, key)) throw new TypeError(`S3 connection is missing ${key}`);
   }
 
   requireNonblankString(value.endpoint, "endpoint");
@@ -89,10 +100,12 @@ export function parseS3Connection(value: unknown): S3Connection {
     throw new TypeError("endpoint must be an HTTP(S) origin without credentials, path, query, or fragment");
   }
 
-  if (value.cdnDomain !== undefined && (typeof value.cdnDomain !== "string" || !isBareHostname(value.cdnDomain))) {
+  const hasCdnDomain = hasOwn(value, "cdnDomain");
+  const hasSessionToken = hasOwn(value, "sessionToken");
+  if (hasCdnDomain && (typeof value.cdnDomain !== "string" || !isBareHostname(value.cdnDomain))) {
     throw new TypeError("cdnDomain must be a bare hostname");
   }
-  if (value.sessionToken !== undefined) requireNonblankString(value.sessionToken, "sessionToken");
+  if (hasSessionToken) requireNonblankString(value.sessionToken, "sessionToken");
 
   return {
     endpoint: value.endpoint,
@@ -101,8 +114,8 @@ export function parseS3Connection(value: unknown): S3Connection {
     accessKeyId: value.accessKeyId,
     secretAccessKey: value.secretAccessKey,
     forcePathStyle: value.forcePathStyle,
-    ...(value.cdnDomain === undefined ? {} : { cdnDomain: value.cdnDomain }),
-    ...(value.sessionToken === undefined ? {} : { sessionToken: value.sessionToken }),
+    ...(!hasCdnDomain ? {} : { cdnDomain: value.cdnDomain as string }),
+    ...(!hasSessionToken ? {} : { sessionToken: value.sessionToken as string }),
   };
 }
 

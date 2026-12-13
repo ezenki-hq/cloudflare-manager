@@ -96,6 +96,7 @@ export function ConnectView({ wire, request, callingManagerId, config, complete,
   const [domainError, setDomainError] = useState<string | null>(null);
   const [form, setForm] = useState<FormData>(emptyForm);
   const [workBusy, setWorkBusy] = useState(false);
+  const [assignmentBusy, setAssignmentBusy] = useState(false);
   const [outcome, setOutcome] = useState<OperationOutcome | null>(null);
   const [generalError, setGeneralError] = useState<string | null>(null);
   const didFailValidation = useRef(false);
@@ -311,12 +312,18 @@ export function ConnectView({ wire, request, callingManagerId, config, complete,
     }
     try {
       const attempt = await oauth.begin();
+      if (completed.current) {
+        popup.close();
+        await Promise.race([oauth.cancel(attempt.authorizationId).catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 1_000))]);
+        return;
+      }
       setOauthAttemptId(attempt.authorizationId);
       setOauthStatus({ kind: "pending" });
       popup.opener = null;
       popup.location.href = attempt.launchUrl;
     } catch {
       popup.close();
+      if (completed.current) return;
       setOauthStatus("failed");
       setGeneralError("Cloudflare authorization could not be started. Check the OAuth extension and deployment settings.");
     }
@@ -380,6 +387,7 @@ export function ConnectView({ wire, request, callingManagerId, config, complete,
       return;
     }
     setWorkBusy(true);
+    setAssignmentBusy(true);
     setGeneralError(null);
     try {
       const result = await operation.confirm({ bucket, ...(selectedDomain ? { cdnDomain: selectedDomain } : {}) });
@@ -396,7 +404,7 @@ export function ConnectView({ wire, request, callingManagerId, config, complete,
       if (result.kind === "unresolved" || result.kind === "cleanupFailed") setGeneralError(result.message);
     } catch {
       setGeneralError("The connection request could not be completed. Review the connection state before retrying.");
-    } finally { setWorkBusy(false); }
+    } finally { setWorkBusy(false); setAssignmentBusy(false); }
   }
 
   async function checkConnection() {
@@ -426,12 +434,10 @@ export function ConnectView({ wire, request, callingManagerId, config, complete,
   }
 
   async function cancelInvocation() {
-    if (workBusy || operationLocked || completed.current) return;
+    if (assignmentBusy || operationLocked || completed.current) return;
+    completed.current = true;
     if (oauthAttemptId) await cancelAuthorization();
-    if (!completed.current) {
-      completed.current = true;
-      complete({ kind: "cancelled" });
-    }
+    complete({ kind: "cancelled" });
   }
 
   function returnUnresolvedFailure() {
@@ -458,7 +464,7 @@ export function ConnectView({ wire, request, callingManagerId, config, complete,
         <p className="dcmsdk-installer-eyebrow">Cloudflare R2 · Connection request</p>
         <h1 className="dcmsdk-installer-title">Connect an existing R2 bucket</h1>
         <p className="dcmsdk-installer-description">{resolved.resourceName} · requesting manager <code>{callingManagerId}</code></p>
-        <button className="dcmsdk-button dcmsdk-button-secondary" type="button" disabled={workBusy || operationLocked || completed.current} onClick={() => void cancelInvocation()}>Cancel request</button>
+        <button className="dcmsdk-button dcmsdk-button-secondary" type="button" disabled={assignmentBusy || operationLocked || completed.current} onClick={() => void cancelInvocation()}>Cancel request</button>
         <section className="dcmsdk-section" aria-label="Requested access">
           <h2 className="dcmsdk-section-title">Requested permissions</h2>
           <p>{accessLabel(resolved.options.access)}</p>

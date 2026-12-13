@@ -97,6 +97,52 @@ describe("SDK invocation boundary", () => {
     expect(calls.some((call) => call.request === "createConnection")).toBe(false);
   });
 
+  it("cancels a request while OAuth startup is pending and cancels the late authorization without opening it", async () => {
+    const metadata = { action: "connect", resource: "r1", metadata: { access: "read-only" } };
+    const base = fakeWire(metadata, "consumer");
+    let finishAuthorization!: (value: any) => void;
+    const opened = vi.fn(() => ({ opener: window, location: { href: "about:blank" }, close: vi.fn() }));
+    vi.spyOn(window, "open").mockImplementation(opened as any);
+    base.wire.sendRPC = vi.fn(async ({ request, payload }: any) => {
+      base.calls.push({ request, payload });
+      if (request === "getManager") return { ok: true, result: "cloudflare-manager" };
+      if (request === "getCallingManager") return { ok: true, result: "consumer" };
+      if (request === "getMetadata") return { ok: true, result: metadata };
+      if (request === "getResource") return { ok: true, result: {
+        resource: { id: "r1", name: "Cloudflare R2 S3", type: "s3", manager: "cloudflare-manager", external: true, created_at: "now", updated_at: "now", labels: { cdn: "supported" } },
+        config: { id: "r1", name: "Cloudflare R2 S3", resource_type: "s3", manager: "cloudflare-manager", agent: "agent", created_at: "now", updated_at: "now", external: true, metadata: { registrationKey: "cloudflare-r2-s3", actions: ["connect"] } },
+      } };
+      if (request === "getExtensions") {
+        const kind = payload.kind;
+        const id = kind === "oauth" ? "oauth-extension" : "sender-extension";
+        return { ok: true, result: { items: [{ manager_id: id, kind, url: "", metadata: {} }], total: 1, offset: payload.offset, limit: 25 } };
+      }
+      if (request === "getExtension") return { ok: true, result: { manager_id: payload.manager_id, kind: payload.manager_id === "oauth-extension" ? "oauth" : "sender", url: "", metadata: {} } };
+      if (request === "callExtension") {
+        const operation = payload.metadata.operation;
+        if (operation === "get_token_status") return { ok: true, result: extensionReply({ status: "missing" }) };
+        if (operation === "get_authorization_url") return await new Promise((resolve) => { finishAuthorization = (value) => resolve({ ok: true, result: extensionReply(value) }); });
+        if (operation === "cancel_authorization") return { ok: true, result: extensionReply({ cancelled: true }) };
+        if (operation === "listDomains") return { ok: true, result: extensionReply([]) };
+      }
+      return { ok: false, error: { message: `Unexpected RPC request: ${request}` } };
+    }) as any;
+
+    render(<App wire={base.wire} config={configured} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Authorize Cloudflare" }));
+    await waitFor(() => expect(base.calls.some((call) => call.request === "callExtension" && call.payload.metadata.operation === "get_authorization_url")).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel request" }));
+    await waitFor(() => expect(base.close).toHaveBeenCalledWith({ manager: "cloudflare-manager", ok: true, result: { kind: "cancelled" } }));
+
+    finishAuthorization({ authorization_id: "late-auth", expires_at: "2030-01-01T00:00:00Z", authorization_url: "https://dash.cloudflare.com/oauth2/auth", callback_url: "https://oauth.example/callback" });
+    await waitFor(() => expect(base.calls.some((call) => call.request === "callExtension" && call.payload.metadata.operation === "cancel_authorization" && call.payload.metadata.authorization_id === "late-auth")).toBe(true));
+    expect(opened).toHaveBeenCalledOnce();
+    expect(opened.mock.results[0].value.location.href).toBe("about:blank");
+    expect(opened.mock.results[0].value.close).toHaveBeenCalledOnce();
+    expect(base.calls.some((call) => call.request === "createConnection")).toBe(false);
+    expect(base.calls.some((call) => call.request === "callExtension" && call.payload.metadata.operation === "sendRequest")).toBe(false);
+  });
+
   it("closes the SDK invocation with nonsecret identity and verifies the consumer-scoped connection", async () => {
     const { wire, close } = fakeWire({ action: "connect", resource: "r1", metadata: { access: "read-only" } }, "consumer");
     render(<ManagerInvocationSection
