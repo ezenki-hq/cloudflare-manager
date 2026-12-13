@@ -179,8 +179,20 @@ describe("Cloudflare R2 API client", () => {
       throw new Error("transport interrupted");
     });
     await expect(createCloudflare(sender, async () => "token").issueToken(bucket, "read-only", "attempt"))
-      .rejects.toThrow("transport interrupted");
+      .rejects.toMatchObject({ stage: "token-create", code: "credential_creation_uncertain" });
     expect(calls).toBe(2);
+  });
+
+  it("marks permission lookup failures and definitive API 4xx create rejections as non-issuance", async () => {
+    const lookupFailure = senderFor(() => apiResult(null, 403));
+    await expect(createCloudflare(lookupFailure, async () => "token").issueToken(bucket, "read-only", "attempt"))
+      .rejects.toMatchObject({ stage: "permission-group-lookup", code: "cloudflare_rejected", status: 403 });
+
+    const group = { id: "bucket-group", name: "Workers R2 Storage Bucket Item Read", is_selectable: true, scopes: ["com.cloudflare.edge.r2.bucket"] };
+    const createFailure = senderFor((request) => request.path.includes("permission_groups")
+      ? apiResult([group]) : apiResult(null, 403));
+    await expect(createCloudflare(createFailure, async () => "token").issueToken(bucket, "read-only", "attempt"))
+      .rejects.toMatchObject({ stage: "token-create", code: "cloudflare_rejected", status: 403 });
   });
 
   it("rejects incomplete or broader credential responses without exposing the token value", async () => {

@@ -43,6 +43,22 @@ export interface CloudflareClient {
   revokeToken(accountId: string, tokenId: string): Promise<void>;
 }
 
+function errorRecord(error: unknown): Record<string, unknown> | null {
+  return typeof error === "object" && error !== null ? error as Record<string, unknown> : null;
+}
+
+function stagedError(error: unknown, stage: "permission-group-lookup" | "token-create", fallbackCode: string): Error {
+  const source = errorRecord(error);
+  return Object.assign(new Error(stage === "permission-group-lookup"
+    ? "Cloudflare permission lookup failed"
+    : "Cloudflare credential creation could not be confirmed"), {
+    code: typeof source?.code === "string" ? source.code : fallbackCode,
+    ...(typeof source?.status === "number" ? { status: source.status } : {}),
+    stage,
+    ...(typeof source?.tokenId === "string" ? { tokenId: source.tokenId } : {}),
+  });
+}
+
 const TOKEN_PERMISSION_GROUPS = {
   "read-only": "Workers R2 Storage Bucket Item Read",
   "read-write": "Workers R2 Storage Bucket Item Write",
@@ -223,35 +239,46 @@ export function createCloudflare(sender: Sender, accessToken: () => Promise<stri
       if (access !== "read-only" && access !== "read-write") throw new TypeError("S3 access level is invalid");
       if (!tokenName.trim() || tokenName !== tokenName.trim() || tokenName.length > 90) throw new TypeError("Credential name is invalid");
       const permissionName = TOKEN_PERMISSION_GROUPS[access];
-      const groups = await request<Array<Record<string, unknown>>>({
-        method: "GET",
-        path: `/accounts/${encodeURIComponent(bucket.accountId)}/tokens/permission_groups?name=${encodeURIComponent(permissionName)}&scope=com.cloudflare.edge.r2.bucket`,
-      });
-      if (!Array.isArray(groups.result)) throw new Error("Cloudflare returned an invalid permission list");
+      let groups: CloudflareEnvelope<Array<Record<string, unknown>>>;
+      try {
+        groups = await request<Array<Record<string, unknown>>>({
+          method: "GET",
+          path: `/accounts/${encodeURIComponent(bucket.accountId)}/tokens/permission_groups?name=${encodeURIComponent(permissionName)}&scope=com.cloudflare.edge.r2.bucket`,
+        });
+      } catch (error) {
+        throw stagedError(error, "permission-group-lookup", "permission_group_lookup_failed");
+      }
+      if (!Array.isArray(groups.result)) throw Object.assign(new Error("Cloudflare returned an invalid permission list"), { code: "permission_group_response_invalid", stage: "permission-group-lookup" });
       const group = groups.result.find((item) => item.name === permissionName && item.is_selectable === true &&
         Array.isArray(item.scopes) && item.scopes.includes("com.cloudflare.edge.r2.bucket"));
-      if (typeof group?.id !== "string" || !group.id) throw new Error("Cloudflare does not offer the required bucket permission");
+      if (typeof group?.id !== "string" || !group.id) throw Object.assign(new Error("Cloudflare does not offer the required bucket permission"), { code: "permission_group_unavailable", stage: "permission-group-lookup" });
       const policy = [{
         effect: "allow",
         permission_groups: [{ id: group.id }],
         resources: { [`com.cloudflare.edge.r2.bucket.${bucket.accountId}_${bucket.jurisdiction}_${bucket.name}`]: "*" },
       }];
-      const created = await request<Record<string, unknown>>({
-        method: "POST",
-        path: `/accounts/${encodeURIComponent(bucket.accountId)}/tokens`,
-        body: { name: tokenName, policies: policy },
-      });
-      if (!isRecord(created.result) || typeof created.result.id !== "string" || !created.result.id ||
+      let created: CloudflareEnvelope<Record<string, unknown>>;
+      try {
+        created = await request<Record<string, unknown>>({
+          method: "POST",
+          path: `/accounts/${encodeURIComponent(bucket.accountId)}/tokens`,
+          body: { name: tokenName, policies: policy },
+        });
+      } catch (error) {
+        throw stagedError(error, "token-create", "credential_creation_uncertain");
+      }
+      if (!isRecord(created.result) || typeof created.result.id !== "string" || !/^[a-f\d]{32}$/i.test(created.result.id) ||
         typeof created.result.value !== "string" || !created.result.value) {
         const tokenId = isRecord(created.result) && typeof created.result.id === "string" ? created.result.id : undefined;
         throw Object.assign(new Error("Cloudflare created an incomplete credential"), {
           code: "credential_response_incomplete",
+          stage: "token-create",
           ...(tokenId ? { tokenId } : {}),
         });
       }
       const resource = `com.cloudflare.edge.r2.bucket.${bucket.accountId}_${bucket.jurisdiction}_${bucket.name}`;
       if (created.result.policies !== undefined && !matchingPolicy(created.result.policies, { permissionGroupId: group.id, resource })) {
-        throw Object.assign(new Error("Cloudflare returned an unexpected credential policy"), { code: "credential_policy_mismatch", tokenId: created.result.id });
+        throw Object.assign(new Error("Cloudflare returned an unexpected credential policy"), { code: "credential_policy_mismatch", stage: "token-create", tokenId: created.result.id });
       }
       const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(created.result.value));
       const secretAccessKey = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
