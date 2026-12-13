@@ -1,232 +1,115 @@
-# Cloudflare Manager Integration Guide
+# Cloudflare Manager integration guide
 
-This guide describes how another Deploy Commander manager can request a Cloudflare R2 bucket resource and then create a bucket scoped S3 connection for its own manager.
+Cloudflare Manager publishes one external `s3` resource named **Cloudflare R2 S3**, labeled `cdn: supported`, with the `connect` action. The label advertises a capability; individual buckets may or may not have an active CDN domain. The manager discovers existing buckets during a request and connects one bucket at a time.
 
-The integration uses two child interfaces:
+This guide covers Cloudflare-specific setup. The portable resource and action contract is in the [multi-resource manager guide](docs/integrations/MULTI_RESOURCE_MANAGER_GUIDE.md) and [S3 resource connection standard](docs/integrations/S3_RESOURCE_CONNECTION_GUIDE.md).
 
-1. `create-bucket` asks the signed-in user to choose or create an R2 bucket and optionally attach a CDN hostname.
-2. `create-connection` creates application access for the requesting manager and stores its access key pair in that manager's Commander connection secrets.
+## Consumer request
 
-The bucket request never includes S3 credentials. Creating a bucket and creating an application connection are separate actions.
-
-## Find the Cloudflare Manager provisioner
-
-The full stack Cloudflare Manager publishes one external Commander resource with type `s3` and name `Cloudflare R2 S3`. Its private configuration has metadata `provider: cloudflare-r2`, `role: provisioner`, `contract_version: 1`. Discover it using your manager's RPC caller and check the public resource summary:
-
-```ts
-const cloudflareManagerId = "<cloudflare-manager-id>";
-async function listCloudflareResources(type: string) {
-  const resources: Awaited<ReturnType<typeof caller.getResources>>["items"] = [];
-  for (let offset = 0; ; ) {
-    const page = await caller.getResources({
-      type,
-      external: true,
-      manager: cloudflareManagerId,
-      limit: 100,
-      offset,
-    });
-    resources.push(...page.items);
-    if (page.items.length === 0 && offset < page.total) {
-      throw new Error("Commander returned an incomplete resource list");
-    }
-    if (offset + page.items.length >= page.total) return resources;
-    offset += page.items.length;
-  }
-}
-
-const candidates = (await listCloudflareResources("s3")).filter(
-  (item) => item.name === "Cloudflare R2 S3" && item.manager === cloudflareManagerId,
-);
-if (candidates.length !== 1) {
-  throw new Error("Cloudflare Manager's S3 provisioner is missing or ambiguous");
-}
-const provisioner = candidates[0];
-```
-
-Commander exposes only summaries to other managers. Your manager cannot read this provisioner's private configuration with `getResource`. Cloudflare Manager validates its full resource detail and metadata in the `create-bucket` child before any Cloudflare operation. The resource is created during full stack installation and reused on later installs. Installation does not need a Cloudflare account or OAuth session.
-
-## Request a bucket resource
-
-Open Cloudflare Manager's published interface with the `create-bucket` action. Suggestions can prefill controls, but the user can change them. They are never authorization or mutation instructions by themselves.
+Discover a public resource summary from the Cloudflare Manager's resource list, verify its owner, external flag, kind, display name, and `cdn: supported` label, then open its published interface with the standard request envelope:
 
 ```ts
 const child = await wire.startInterface({
   manager: cloudflareManagerId,
   metadata: {
-    action: "create-bucket",
-    resource: provisioner.id,
-    suggested: {
-      account_id: "<optional-account-id>",
-      jurisdiction: "default",
-      bucket: "media-files",
-      domain: "cdn.example.com",
-      zone_id: "<optional-zone-id>",
-    },
+    action: "connect",
+    resource: s3Resource.id,
+    metadata: { access: "read-write", cdnRequired: false },
   },
 });
 
 const response = await child.close;
-if (!response.ok) {
-  throw new Error(response.error?.message ?? "Bucket setup was not completed");
+if (!response.ok) throw new Error(response.error?.message ?? "Connection was not created");
+const result = response.result as { kind: "created"; resourceId: string; connectionId: string };
+if (response.manager !== cloudflareManagerId || result.kind !== "created" || result.resourceId !== s3Resource.id) {
+  throw new Error("Cloudflare Manager returned an unexpected result");
 }
 
-const result = response.result as {
-  resource: { id: string; manager: string; type: string };
-  bucket: {
-    account_id: string;
-    jurisdiction: string;
-    name: string;
-    s3_endpoint: string;
-  };
-  cdn?: { domain: string; enabled: boolean; status?: unknown };
-};
-```
-
-The child prompts the user to sign in to Cloudflare if needed, then loads accounts and zones available to that user. Cloudflare bucket and domain operations begin only after the user confirms the form. The user chooses create or existing bucket mode, account, jurisdiction, bucket name, and optionally one CDN hostname and zone.
-
-Successful response example:
-
-```json
-{
-  "manager": "cloudflare-manager-id",
-  "ok": true,
-  "result": {
-    "resource": {
-      "id": "bucket-resource-id",
-      "manager": "cloudflare-manager-id",
-      "type": "cloudflare-r2-bucket"
-    },
-    "bucket": {
-      "account_id": "account-id",
-      "jurisdiction": "default",
-      "name": "media-files",
-      "s3_endpoint": "https://account-id.r2.cloudflarestorage.com"
-    },
-    "cdn": {
-      "domain": "cdn.example.com",
-      "enabled": false,
-      "status": { "ownership": "pending", "ssl": "pending" }
-    }
-  }
+// Read through the consumer's own authorized scope and verify the result.
+const saved = await caller.getConnection(result.connectionId);
+if (saved.connection.id !== result.connectionId || saved.connection.resource !== s3Resource.id || saved.connection.manager !== await caller.getManager()) {
+  throw new Error("The connection is not authorized for this resource and consumer");
 }
 ```
 
-The `cdn` field is omitted when the user does not request a hostname. Its `enabled` and `status` values report Cloudflare's current state. Domain ownership or TLS can still be pending after successful setup.
+For read-only access use `access: "read-only"`; read-write access permits object upload, overwrite, and delete. `cdnRequired` defaults to false. If true, the request cannot complete without an active custom domain. Cancellation returns `{ "kind": "cancelled" }`; neither credentials nor provider tokens appear in the interface result.
 
-Check the returned identity and look it up in Commander's public resource summaries before using it:
+## Extension setup
 
-```ts
-if (
-  response.manager !== cloudflareManagerId ||
-  !result?.resource?.id ||
-  result.resource.manager !== cloudflareManagerId ||
-  result.resource.type !== "cloudflare-r2-bucket"
-) {
-  throw new Error("Cloudflare Manager returned an unexpected bucket resource");
-}
+The published interface uses the public Manager SDK and its wire lifecycle. It discovers OAuth and HTTP Sender extensions through SDK extension actions. It does not call the Cloudflare API from a backend or browser `fetch` path.
 
-const bucketResource = (await listCloudflareResources("cloudflare-r2-bucket")).find(
-  (item) => item.id === result.resource.id,
-);
-if (
-  !bucketResource ||
-  bucketResource.manager !== cloudflareManagerId ||
-  bucketResource.type !== "cloudflare-r2-bucket" ||
-  !bucketResource.external
-) {
-  throw new Error("Cloudflare Manager returned an unexpected bucket resource");
-}
+### OAuth extension
+
+Configure a public Cloudflare OAuth client in the OAuth extension. Register the exact HTTPS return URL in the extension and Cloudflare client. The interface accepts a configured client ID, HTTPS return URL, and two space-separated lists of exact OAuth scope IDs at build time. It shows a setup message and leaves resource registration available when those values are missing.
+
+OAuth scope identifiers and permissions may change. Confirm the available IDs in Cloudflare's [`GET /oauth/scopes` catalog](https://developers.cloudflare.com/api/typescript/resources/iam/subresources/oauth_scopes/methods/list/) and test the extension's granted-scope response before publishing. The authorization profiles need enough access for the manager's operations below. Both profiles need credential lifecycle capabilities because even read-only object access requires issuing and later reconciling an account-owned token. For OAuth token provisioning, verify Cloudflare's `account_api_tokens:create` scope and the current account token list/create/delete requirements; do not assume that the S3 object's read-only permission makes the manager's setup OAuth profile read-only.
+
+The selected account member must have Cloudflare's API Token Provisioning capability or Super Administrator rights to create account-owned tokens. Cloudflare limits provisioned token permissions to the actor's own permissions and OAuth grants. A denied or incomplete scope grant blocks the flow; it never falls back to broader access.
+
+### HTTP Sender extension
+
+The HTTP Sender must approve the fixed hostname `api.cloudflare.com`. The manager displays approval status and can request approval through the documented Sender operations. It sends all Cloudflare API calls through that extension and rejects a request unless the origin remains `https://api.cloudflare.com`.
+
+## Cloudflare API capability and permission verification
+
+Before release, verify the following calls against a disposable account and the exact OAuth extension/client. The IDs in OAuth profiles are Cloudflare OAuth scope IDs; they are separate from the named S3 permission groups selected for a resulting bucket token.
+
+| Manager operation | Cloudflare API capability to verify | Required result |
+| --- | --- | --- |
+| List accounts | Account list visibility for the authorizing member | Only accounts available to that member are shown |
+| Discover buckets | R2 bucket list/read for selected account and each supported jurisdiction | Existing buckets only; unsupported jurisdictions show a retryable error |
+| Discover domains | Custom-domain list for the selected R2 bucket | Include only enabled domains with active ownership and active SSL; exclude `r2.dev` |
+| Select token permission group | Account token permission-group list for `com.cloudflare.edge.r2.bucket` | Resolve the exact `Workers R2 Storage Bucket Item Read` or `... Write` group ID; fail if missing or ambiguous |
+| Create token | Account-owned token create and `account_api_tokens:create` OAuth capability | One account-owned token, one bucket resource, one selected object permission |
+| Reconcile token | Account token list/read with visibility of the exact manager token name | Recover only a unique matching token ID; never choose by approximate name |
+| Clean up token | Account token delete for a token created by this attempt | Revoke only after non-assignment is established; confirm cleanup or expose retry |
+| Verify resulting S3 permission | R2 S3 API with the issued credential | Read-only cannot mutate; read-write can mutate; neither can administer buckets |
+
+The application token policy uses the exact resource key `com.cloudflare.edge.r2.bucket.<ACCOUNT>_<JURISDICTION>_<BUCKET>` and the single selected group. The API discovery permission for the OAuth actor and the permission on the resulting S3 token are different grants. Confirm the permission name and resource scope in the current [Cloudflare R2 token guide](https://developers.cloudflare.com/r2/api/tokens/), [account token create API](https://developers.cloudflare.com/api/accounts/tokens/methods/create/), [permission group list API](https://developers.cloudflare.com/api/accounts/tokens/permission-groups/methods/list/), and [custom domain list API](https://developers.cloudflare.com/api/r2/buckets/domains/custom/methods/list/).
+
+Cloudflare returns the new API token's one-time value on creation. The manager uses it only to derive the S3 secret key, assigns the flat connection configuration, and discards the token value. Never put the Cloudflare bearer token or S3 secret in logs, local storage, UI errors, or invocation results.
+
+## User flow and failure recovery
+
+The user chooses an OAuth extension and Sender extension when more than one candidate is available, authorizes the requested access profile, confirms Sender approval, then chooses an account, bucket, and eligible domain. The summary shows the endpoint, bucket, jurisdiction, object permissions, and selected domain before the user confirms **Create connection**. Credential generation happens only after that explicit confirmation.
+
+The standalone manager view registers the single logical S3 capability. If it finds the verified legacy Cloudflare provisioner resource, it offers explicit adoption. Adoption preserves that resource ID and unrelated metadata and labels while adding the current registration key, supported action, and `cdn: supported` label. It does not create a duplicate resource or modify buckets. If ownership, legacy markers, name, kind, or external status do not match, resolve the conflict in Commander instead of adopting it.
+
+Bucket discovery supports the default, EU, US, and FedRAMP jurisdictions where Cloudflare exposes them to the account. Endpoint hostnames are jurisdiction-specific; every connection still uses S3 signing region `auto` and path-style addressing. A jurisdiction discovery error is shown separately so the user can retry while using other available buckets.
+
+Buckets are identified by account, jurisdiction, and name so same-name buckets do not collide. Domain discovery is repeated immediately before token creation. If the domain is no longer eligible, the user must review the updated selection. The manager does not change bucket privacy, bucket settings, domains, or DNS.
+
+Each confirmed attempt has a unique nonsecret attempt reference. If the Cloudflare create response is lost, the manager looks up that exact token name and only uses a unique match. If the Commander assignment response is ambiguous, it performs bounded reads scoped to the consumer, resource, and attempt label. It does not replay assignment or revoke while the outcome is ambiguous. A definitively established non-assignment permits cleanup; if cleanup fails, the UI keeps the same attempt available for cleanup retry. An operator receiving an unresolved attempt reference should inspect the matching consumer/resource connection and Cloudflare token before taking manual action.
+
+The published Commander interface contract does not expose a verified structured marker that distinguishes a dispatched assignment rejected before persistence from a response lost after persistence. Therefore dispatched assignment failures remain unresolved until a scoped read confirms one valid assigned connection or an operator establishes the terminal state. A status code alone is not treated as proof of non-assignment.
+
+## Build, publish, and cutover
+
+The maintained project lives in `frontend/`:
+
+```sh
+cd frontend
+npm ci
+npm test -- --run
+npm run build
+npm run publish:manager
 ```
 
-The lookup confirms public identity only; `getResource` cannot read another manager's private bucket configuration. The response contains resource identity and nonsecret bucket settings only. Do not treat it as a credential response.
+The Vite build uses relative asset paths and outputs to `frontend/dist`. `frontend/deploy-commander.json` publishes that directory only. Build-time `VITE_` configuration is public interface configuration, never a secret.
 
-## Create an application connection
+The existing publisher does not replace an already-deployed manager redirect. A new manager can publish and open the static frontend directly. An existing service installation requires an operator-controlled cutover to the hosted interface; separately inspect and retire its old service, redirects, and records. Publishing alone does not migrate or delete them. See [Manager Interface Guide: publishing behavior](docs/integrations/MANAGER_INTERFACE_GUIDE.md#publishing-a-built-manager-interface).
 
-After verifying the bucket resource, open a separate `create-connection` child action. Supply the bucket resource ID and your manager ID comes from trusted Commander caller context. Generic managers can omit `labels`:
+## Live verification checklist
 
-```ts
-const connectionChild = await wire.startInterface({
-  manager: cloudflareManagerId,
-  metadata: {
-    action: "create-connection",
-    resource: result.resource.id,
-    permission: "read-only", // or "read-write"
-  },
-});
+Use a configured staging Commander and disposable Cloudflare account. Do not run this against production resources.
 
-const connectionResponse = await connectionChild.close;
-if (!connectionResponse.ok) {
-  throw new Error(connectionResponse.error?.message ?? "Connection setup was not completed");
-}
+1. Verify extension discovery, selected extension identity, OAuth callback, granted scope profile, Sender approval, and account selection.
+2. Verify bucket pagination in default, EU, US, and FedRAMP jurisdictions available to the test account; verify same-name buckets remain distinct.
+3. Verify domain filtering for disabled, inactive ownership, inactive SSL, duplicate, `r2.dev`, and multiple active custom domains.
+4. Verify that no-domain buckets work when CDN is optional and are blocked when `cdnRequired` is true.
+5. Create read-only and read-write connections. Check exact account-owned token policy, one bucket resource, matching access key/secret, and authorized consumer connection read.
+6. Verify read-only object list/read succeeds and upload/overwrite/delete fail. Verify read-write object operations succeed and bucket administration remains unavailable.
+7. Simulate a lost token creation response and ambiguous Commander assignment. Confirm exact-name reconciliation, no write replay, and no premature revocation. Verify cleanup only after non-assignment is established.
+8. Cancel before confirmation and verify no token is created or connection assigned.
 
-const connection = connectionResponse.result?.connection as {
-  id: string;
-  resource: string;
-};
-
-if (
-  connectionResponse.manager !== cloudflareManagerId ||
-  !connection?.id ||
-  connection.resource !== result.resource.id
-) {
-  throw new Error("Cloudflare Manager returned an unexpected connection");
-}
-
-const savedConnection = await caller.getConnection(connection.id);
-if (
-  savedConnection.connection.id !== connection.id ||
-  savedConnection.connection.manager !== await caller.getManager() ||
-  savedConnection.connection.resource !== result.resource.id
-) {
-  throw new Error("The connection does not belong to this manager and bucket");
-}
-```
-
-Custom Deployer can continue to pass its group labels. Both labels must be present and valid together:
-
-```ts
-metadata: {
-  action: "create-connection",
-  resource: result.resource.id,
-  permission: "read-only",
-  labels: {
-    custom_deployer_group_id: "<group-id>",
-    custom_deployer_connection_origin: "created",
-  },
-}
-```
-
-The `create-connection` action uses the user's active Cloudflare session. If that session has expired, sign in to Cloudflare Manager and retry the action. Cloudflare Manager creates a token scoped to the selected bucket and permission, saves the key pair as secrets on the consuming manager's Commander connection, confirms that connection, and returns its identity. The child response does not include either key value. Your manager can read this connection's detail because it owns the connection.
-
-## Use the connection in a deployment
-
-Read the approved connection through Commander and configure the consuming deployment with the returned bucket endpoint and region. Reference the connection secrets by their exact keys:
-
-```ts
-const deploymentEnvironment = {
-  AWS_ACCESS_KEY_ID: `[[secret:connection:${connection.id}:AWS_ACCESS_KEY_ID]]`,
-  AWS_SECRET_ACCESS_KEY: `[[secret:connection:${connection.id}:AWS_SECRET_ACCESS_KEY]]`,
-  AWS_REGION: "auto",
-};
-
-const objectStorageConfiguration = {
-  endpoint: result.bucket.s3_endpoint,
-  region: deploymentEnvironment.AWS_REGION,
-};
-```
-
-Use the endpoint field supported by your S3 client and the runner's Deploy Commander `[[secret:connection:CONNECTION_UUID:KEY]]` value interpolation for the key values. Keep credentials in Commander secret storage; do not copy them into manager metadata, labels, child requests, logs, or deployment source files.
-
-## Install prompt, failures, and retries
-
-If a caller launches a metadata command before the full stack service is installed, including after teardown, the published installer displays the action name and asks the user to install the full stack Cloudflare Manager. It keeps the normal install controls available and does not attempt the action itself. After installation, Commander may or may not retain the child context through redirect and reload. If the command did not resume in the manager, open it again and retry.
-
-Bucket creation, Commander resource registration, CDN attachment, and primary-domain metadata updates are separate steps. If one fails, the child displays completed steps and remains available for retry. A bucket that already exists can be selected in existing mode. A previously attached domain is detected before another attach is attempted. The child does not delete a bucket, resource record, or domain during failure handling or cancellation. Cancel returns a failed `InterfaceResponse`; resources created before cancellation remain for a later retry.
-
-Invalid action metadata, an unavailable calling-manager identity, or a resource that fails provisioner verification returns a structured failure before any Cloudflare mutation. Unsupported child actions also return a structured failed response.
-
-## Teardown and persistence
-
-Full stack teardown preserves the `Cloudflare R2 S3` provisioner resource, registered bucket resource records, Cloudflare R2 buckets, and CDN domains. Reinstalling the manager reuses the provisioner record. Existing bucket resources and Cloudflare state remain available to consuming managers once the service is reinstalled.
-
-Application connections and their access keys are managed separately from bucket setup and may remain active after full stack teardown. Revoke an application connection through the normal Cloudflare Manager lifecycle when that application should lose bucket access.
+Record any unavailable extension, account, jurisdiction, permission, or test resource as an unverified live case. Unit and recording-wire tests do not prove Cloudflare's effective scopes or real API behavior.
