@@ -75,7 +75,7 @@ The backend remains the final authorization boundary.
 Install the package:
 
 ```sh
-npm install @ezenki/deploy-commander-installer-interface@^0.7.0
+npm install @ezenki/deploy-commander-installer-interface@^0.9.0
 ```
 
 The package provides:
@@ -321,6 +321,50 @@ const wire = createWire(handleIncomingCall, handleEvent);
 const caller = RPC.SetupRPCCaller(wire);
 ```
 
+### Checked read caller
+
+SDK 0.8.1 adds `RPC.SetupCheckedRPCCaller(wire)`. It validates the response
+envelope and Commander-owned fields before returning a result. Create it with
+the same `wire` as `RPC.SetupRPCCaller(wire)` to migrate reads one at a time.
+
+| Read | Methods |
+| --- | --- |
+| Resources | `getResources`, `getMyResources`, `getResource` |
+| Runs | `getRuns`, `getLatestRun`, `getRun` |
+| Connections | `getConnections`, `getConnection` |
+
+The checked methods accept the existing arguments and options. `getLatestRun`
+returns `null` for a valid empty page. Use `RPC.SetupRPCCaller(wire)` for
+mutations, run history, and other RPC methods.
+
+```ts
+const checked = RPC.SetupCheckedRPCCaller(wire);
+const { config } = await checked.getConnection(connectionId);
+const metadata = config.metadata;
+
+if (metadata && typeof metadata === "object" && "displayName" in metadata) {
+  if (typeof metadata.displayName === "string") {
+    console.log(metadata.displayName);
+  }
+}
+```
+
+The checked caller preserves additional response fields. Manager-defined
+metadata, live platform descriptors, resource extensions, and run results are
+typed as `unknown`. Narrow those values before use or decode them with the
+relevant producer's SDK. Check for an absent `config` on a resource read and
+for `config: null` on a run read. A public connection descriptor can have an
+address, a port, both, or neither.
+
+Use `error instanceof RPC.CheckedRPCError` in a catch block. The error's
+`request` identifies the RPC call. Its `kind` indicates the reason for failure.
+
+| `kind` | Reason |
+| --- | --- |
+| `transport` | The wire call failed. `cause` holds the original failure. |
+| `rejected` | Commander rejected the call. The error carries Commander's message and any `status` or `details`. |
+| `invalid-response` | The envelope or a known field has an invalid shape. `message` identifies the field. |
+
 The same `wire` instance should be used for the lifetime of the manager interface.
 
 ## Cleanup
@@ -360,11 +404,7 @@ try {
   const run = await caller.getRun(runId);
   console.log(run);
 } catch (error: any) {
-  console.error(
-    error?.message ?? "RPC call failed",
-    error?.status,
-    error?.details,
-  );
+  console.error(error?.message ?? "RPC call failed", error?.status, error?.details);
 }
 ```
 
@@ -407,6 +447,7 @@ import {
 const result = await caller.start({
   action: "deploy",
   runner: runnerId,
+  sub_queue: "release",
   metadata: { requestedBy: "release-page" },
   config: { image: "example/app:1.2.3" },
   note: "Deploy version 1.2.3",
@@ -428,6 +469,7 @@ owners and purposes:
 | `platform`       | Optional execution platform, such as `docker`.                                |
 | `platform_data`  | Optional platform-specific action input.                                      |
 | `action`         | Action the runner should execute.                                             |
+| `sub_queue`      | Optional case-sensitive queue name; omit it to use the manager's main queue.  |
 | `metadata`       | Flexible input for the runner action.                                         |
 | `config`         | Optional raw JSON input owned by the manager.                                 |
 | `target`         | Optional structured association to a durable object operated on by the run.   |
@@ -440,6 +482,41 @@ when supplied. Omit `config` or use `null` when no manager config is supplied.
 Use `target` when a run acts on a durable resource, deployment, or other
 managed entity; it makes the association queryable without relying on arbitrary
 metadata.
+
+#### Selecting a Queue
+
+Omit `sub_queue` in a typed package call to use the main queue. Direct HTTP
+requests may omit the field or send `null` for the same behavior. An explicitly
+supplied string such as `main` names a subqueue; it does not select the default
+main queue.
+
+A named queue is available on first use without registration or a manager
+setting. Names are case-sensitive UTF-8 strings from 1 to 128 bytes, without
+surrounding whitespace or control characters. Invalid names return HTTP 400.
+
+Each queue allows one queued or running run. A second start in the same queue
+returns HTTP 409. Ordinary runs in the main queue and distinct subqueues for
+the same manager may execute concurrently. Choose queues for work that the
+manager can safely perform together: queue names do not isolate manager files,
+the Docker volume, network, or business state. Coordinate concurrent writes
+and other business conflicts in manager code. Queue selection does not change
+the trusted manager identity or the existing run token access rules.
+
+The `teardown` action must use the main queue. A named-queue teardown returns
+HTTP 400. For example:
+
+```ts
+await caller.start({
+  action: "teardown",
+  runner: runnerId,
+});
+```
+
+After teardown is durably accepted, the agent holds pending and new ordinary
+work and waits for already active runs across the manager's queues to finish.
+Teardown then runs alone. Held work resumes after the terminal status is
+accepted and the teardown job is acknowledged. A start request for a free
+subqueue can still be accepted during teardown; its execution remains held.
 
 The legacy positional form remains supported:
 
@@ -454,9 +531,13 @@ start(
   target?,
   labels?,
   config?,
-  secrets?
+  secrets?,
+  sub_queue?
 )
 ```
+
+The optional queue name follows `secrets`; existing calls that omit it keep
+using the main queue.
 
 Returns:
 
@@ -546,7 +627,9 @@ Returns:
 }
 ```
 
-The call is scoped to the current manager.
+The call is scoped to the current manager. `RunItem` and `RunConfiguration`
+include optional `sub_queue` for named-queue runs; main-queue runs omit it.
+The run list uses the same `RunItem` queue identity.
 
 Run list items expose an optional structured `target`. A run detail may also
 contain a small structured `result`, for example a created resource ID or
@@ -699,11 +782,7 @@ Example:
 ```ts
 const metadata = await caller.getMetadata();
 
-if (
-  metadata &&
-  typeof metadata === "object" &&
-  typeof metadata.resourceId === "string"
-) {
+if (metadata && typeof metadata === "object" && typeof metadata.resourceId === "string") {
   console.log(metadata.resourceId);
 }
 ```
@@ -1164,12 +1243,7 @@ Before creating a connection, use `getConnections` with manager and resource fil
 Example:
 
 ```ts
-const existing = await caller.getConnections(
-  1,
-  0,
-  connectionOwningManagerId,
-  resourceId,
-);
+const existing = await caller.getConnections(1, 0, connectionOwningManagerId, resourceId);
 
 if (existing.total > 0) {
   throw new Error("A connection already exists for this manager and resource");
@@ -1342,13 +1416,7 @@ function handleRunUpdate(update: Events.RunUpdateData) {
   if (update.type === "event") {
     const event = update.payload;
 
-    console.log(
-      event.run_id,
-      event.seq,
-      event.phase,
-      event.status,
-      event.message,
-    );
+    console.log(event.run_id, event.seq, event.phase, event.status, event.message);
 
     return;
   }
@@ -1572,9 +1640,7 @@ async function startApplication() {
 
   const caller = RPC.SetupRPCCaller(wire);
 
-  let tokenManager:
-    | Awaited<ReturnType<typeof Caller.generateTokenManager>>
-    | undefined;
+  let tokenManager: Awaited<ReturnType<typeof Caller.generateTokenManager>> | undefined;
 
   try {
     const managerId = await caller.getManager();
@@ -1613,11 +1679,7 @@ async function configureManager(
 
   const metadata = await caller.getMetadata();
 
-  if (
-    !metadata ||
-    typeof metadata !== "object" ||
-    typeof metadata.resourceId !== "string"
-  ) {
+  if (!metadata || typeof metadata !== "object" || typeof metadata.resourceId !== "string") {
     wire.close({
       manager: currentManager.id,
       ok: false,
@@ -2169,6 +2231,11 @@ Any required post-run work must be part of the durable run/backend workflow or b
 
 Do not allow conflicting runs while a relevant run is queued or running.
 
+Commander enforces admission per queue with HTTP 409 for a second queued or
+running run in the same queue. Distinct queues can run concurrently, so use
+the selected queue and the affected resources to determine which UI actions
+conflict. A different queue name does not prevent conflicts over shared state.
+
 When a run that affects an action is queued or running, disable the UI and other manager mechanisms that could start that action again.
 
 Do not assume the current browser initiated the run. It may have been started by another browser, manager instance, or backend process.
@@ -2188,3 +2255,37 @@ Runner jobs must clear the redirect before full teardown removes the service.
 Use Tailwind CSS to create a clean, polished, modern, and responsive manager interface unless explicitly instructed otherwise.
 
 Maintain consistent styling and a user-friendly experience throughout the manager.
+
+## Commander extensions
+
+Use the typed RPC caller to discover extensions by kind and labels, fetch one
+by its owning manager ID, or invoke its backend:
+
+```ts
+const page = await caller.getExtensions({
+  kind: "cache",
+  labels: { region: "us-east" },
+  label_match: "all",
+  limit: 25,
+  offset: 0,
+});
+const extension = await caller.getExtension(ownerManagerId);
+const response = await caller.callExtension(ownerManagerId, {
+  operation: "refresh",
+});
+```
+
+`callExtension` returns the backend HTTP status, content type, and standard
+base64 response body. Decode the body using the returned content type. The
+host binds the calling manager from the active interface and does not trust
+identity fields in extension metadata. Authenticated manager API clients can
+also use `GET /api/v1/extensions`, `GET /api/v1/extensions/{managerID}`, and
+`POST /api/v1/extensions/{managerID}/call`.
+
+Extension backends receive a signed JSON envelope. Verify the signature over
+the raw request bytes with HMAC-SHA256, check the timestamp within 60 seconds,
+and atomically claim each request ID before executing a side effect. Apply
+business authorization in the backend. Commander does not follow redirects or
+retry calls; each call has a 10-second deadline and a 1 MiB request and
+response limit. If the manager token has no verified human user claim, the
+envelope's `user` field is `null`.

@@ -39,8 +39,8 @@ The boundary is deliberate: the manager must provide a complete, explicit execut
 
 | Concern                             | The manager must provide                                                                                                                                                                          | The runner handles for the manager                                                                                                                                                              |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Desired state                       | The services, chronjobs, one-time steps, volumes, resources, connections, removals, and redirect operation required for this run                                                                  | Applying only the supplied operations in lifecycle order; it does not invent missing deployment intent                                                                                          |
-| Service identity and configuration  | Stable service keys, images, optional commands, roles, dependencies, environment, aliases, bindings, mounts, and network-group membership                                                         | Validating supported metadata, ordering dependencies, and creating or replacing manager-scoped containers                                                                                       |
+| Desired state                       | The services, commands to execute inside services, chronjobs, one-time steps, volumes, resources, connections, removals, and redirect operation required for this run                           | Applying only the supplied operations in lifecycle order; it does not invent missing deployment intent                                                                                          |
+| Service identity and configuration  | Stable service keys, images, startup commands, roles, dependencies, environment, aliases, bindings, mounts, and network-group membership                                                        | Validating supported metadata, ordering dependencies, and creating or replacing manager-scoped containers                                                                                       |
 | Config maps                         | Top-level named text-file maps and service projection paths                                                                                                                                       | Validating references and paths, copying files into stopped containers, and starting only after projection succeeds                                                                             |
 | Volumes                             | Logical volume declarations, service mount paths, and explicit removal decisions                                                                                                                  | Generating manager-scoped Docker names, creating or reusing named volumes, mounting them, and removing requested or teardown-owned volumes                                                      |
 | Manager-local networking            | Logical network-group membership; no Docker network names                                                                                                                                         | Creating manager-scoped group networks, creating the default manager network when needed, and attaching containers                                                                              |
@@ -207,6 +207,7 @@ Runner metadata has this shape:
 type Metadata struct {
 	ValuesVersion   *int                       `json:"values_version,omitempty"`
 	Services        map[string]MetadataService `json:"services,omitempty"`
+	ServiceCommands []ServiceCommand           `json:"service_commands,omitempty"`
 	ChronJobs       map[string]ChronJob        `json:"chronjobs,omitempty"`
 	RemoveChronJobs *[]string                  `json:"remove_chronjobs,omitempty"`
 	ConfigMaps      map[string]map[string]string `json:"config_maps,omitempty"`
@@ -216,6 +217,11 @@ type Metadata struct {
 	Connections     *ConnectionPlan            `json:"connections,omitempty"`
 	Redirect        *Redirect                  `json:"redirect,omitempty"`
 	ObjectHooks     *[]ObjectHooks             `json:"object_hooks,omitempty"`
+}
+
+type ServiceCommand struct {
+	Service string   `json:"service"`
+	Command []string `json:"command"`
 }
 ```
 
@@ -238,6 +244,9 @@ Example:
       ]
     }
   },
+  "service_commands": [
+    {"service": "app", "command": ["appctl", "reload"]}
+  ],
   "volumes": ["app-data"],
   "remove_services": ["old-worker"],
   "remove_volumes": ["old-data"]
@@ -281,13 +290,13 @@ using named Go regular-expression groups:
       "image": "example/migrate:latest",
       "role": "runner",
       "capture_variables": [
-        { "stream": "stdout", "pattern": "host=(?P<DB_HOST>\\S+)" }
+        {"stream": "stdout", "pattern": "host=(?P<DB_HOST>\\S+)"}
       ]
     },
     "api": {
       "image": "example/api:latest",
       "depends_on": ["migrate"],
-      "environment": { "DATABASE_HOST": "[[variable:DB_HOST]]" }
+      "environment": {"DATABASE_HOST": "[[variable:DB_HOST]]"}
     }
   }
 }
@@ -354,36 +363,12 @@ values with `save_secrets`. Each entry names a `key` and `value`, plus one
 ```json
 {
   "save_secrets": [
-    {
-      "owner": { "kind": "run" },
-      "key": "DB_PASSWORD",
-      "value": "[[variable:DB_PASSWORD]]"
-    },
-    {
-      "owner": { "kind": "manager" },
-      "key": "LAST_DB_PASSWORD",
-      "value": "[[variable:DB_PASSWORD]]"
-    },
-    {
-      "owner": { "kind": "resource", "id": "<resource-uuid>" },
-      "key": "PASSWORD",
-      "value": "[[variable:DB_PASSWORD]]"
-    },
-    {
-      "owner": { "kind": "connection", "id": "<connection-uuid>" },
-      "key": "PASSWORD",
-      "value": "[[variable:DB_PASSWORD]]"
-    },
-    {
-      "owner": { "kind": "resource", "service": "database", "name": "primary" },
-      "key": "PASSWORD",
-      "value": "[[variable:DB_PASSWORD]]"
-    },
-    {
-      "owner": { "kind": "connection", "name": "primary" },
-      "key": "PASSWORD",
-      "value": "[[variable:DB_PASSWORD]]"
-    }
+    {"owner": {"kind": "run"}, "key": "DB_PASSWORD", "value": "[[variable:DB_PASSWORD]]"},
+    {"owner": {"kind": "manager"}, "key": "LAST_DB_PASSWORD", "value": "[[variable:DB_PASSWORD]]"},
+    {"owner": {"kind": "resource", "id": "<resource-uuid>"}, "key": "PASSWORD", "value": "[[variable:DB_PASSWORD]]"},
+    {"owner": {"kind": "connection", "id": "<connection-uuid>"}, "key": "PASSWORD", "value": "[[variable:DB_PASSWORD]]"},
+    {"owner": {"kind": "resource", "service": "database", "name": "primary"}, "key": "PASSWORD", "value": "[[variable:DB_PASSWORD]]"},
+    {"owner": {"kind": "connection", "name": "primary"}, "key": "PASSWORD", "value": "[[variable:DB_PASSWORD]]"}
   ]
 }
 ```
@@ -430,7 +415,7 @@ Example:
     "api": {
       "image": "example/api:1",
       "command": ["--database-password", "[[secret:run:DB_PASSWORD]]"],
-      "environment": { "API_TOKEN": "[[secret:manager:API_TOKEN]]" }
+      "environment": {"API_TOKEN": "[[secret:manager:API_TOKEN]]"}
     }
   }
 }
@@ -455,12 +440,10 @@ firing creates new containers even while earlier jobs are still running.
         "prune": {
           "image": "example/prune:1",
           "command": ["--expired"],
-          "connections": [
-            {
-              "type": "Connection",
-              "data": { "resource": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" }
-            }
-          ]
+          "connections": [{
+            "type": "Connection",
+            "data": {"resource": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"}
+          }]
         }
       }
     }
@@ -760,7 +743,56 @@ Its semantics are:
 - Non-empty array: replace Docker `Cmd` with the supplied argument vector.
 - Empty array: invalid for Docker metadata validation; do not emit it.
 
-This field changes only `Cmd`; it does not change the image entrypoint. Each array element is passed as one argument, with no shell parsing or string splitting by the runner. Use a runner-role service when the command is one-time work; normal services retain their usual restart behavior.
+This field changes only `Cmd`; it does not change the image entrypoint. Each array element is passed as one argument, with no shell parsing or string splitting by the runner. Use a runner-role service for a one-time container. To execute work inside a long-running service container, use the separate top-level `service_commands` field described below.
+
+### Commands inside running services
+
+`service_commands` is an optional ordered array of `{ "service": string,
+"command": string[] }` entries. The service value is a logical service key;
+the command array is argv, with its first item as the executable. The runner
+executes entries sequentially once per reconciliation, inside the named
+manager-owned running container. Targets may be declared in `services` or may
+be existing services omitted from this run's `services` map, which supports
+command-only plans without replacing a container.
+
+```json
+{
+  "service_commands": [
+    {"service": "api", "command": ["php", "artisan", "migrate"]},
+    {"service": "api", "command": ["appctl", "reload"]}
+  ]
+}
+```
+
+The runner does not split strings, invoke a shell, or override the image
+entrypoint. Use an explicit shell argv such as `["sh", "-c", "echo ready"]`
+when shell syntax is required. Empty command arrays, blank executables, invalid
+targets, and runner-role targets declared in the same plan are rejected.
+Every distinct target is checked for manager ownership and running state before
+the first command starts.
+
+Commands run after all requested services finish setup, including configured
+health checks and resource publication, and before `remove_services`. They run
+before chronjob setup, volume removal, connection changes, and redirect updates.
+A nonzero exit or Docker/output error fails the run, skips remaining commands
+and requested removals, and invokes current-run recovery. Existing services
+remain subject to their own manager lifecycle. Command side effects inside a
+container or external system cannot be rolled back. Teardown never executes
+`service_commands`.
+
+With `values_version: 1`, command arguments support the same secret and runner
+variable references and escaping as service command values. Variables from
+normal-path runner services are available because commands run after service
+setup; fail-runner-only captures are not. The runner streams stdout and stderr
+separately and redacts known secret and captured values. If redaction requires
+buffering, output is limited to 16 MiB. Other sensitive text written by a
+command may appear in runner logs. Cancellation closes the attached output and
+stops the runner waiting, but Docker may leave the exec process running inside
+the retained service container.
+
+`service_commands` expresses operations, not service startup configuration.
+Omitting a command does not start a shell or run a default process in a
+container; include only the explicit commands the manager wants executed.
 
 ### Health checks
 
@@ -1459,7 +1491,6 @@ The field is represented in the shared model as:
 ```go
 Secrets []string `json:"secrets,omitempty"`
 ```
-
 - An optional runner-only logical `name` used to select connection hooks and
   format lifecycle events
 
@@ -1658,6 +1689,23 @@ You may preserve scale intent in generated metadata for compatibility, but do no
 ## Reconciliation Model
 
 The runner does not perform a full declarative comparison against every existing Docker object.
+
+For non-teardown actions, lifecycle stages run in this order:
+
+1. Validate metadata and preflight required values.
+2. Resolve service connections and preflight chronjob requirements.
+3. Create or reuse declared volumes.
+4. Create or replace services, waiting for configured health checks.
+5. Run `service_commands` in list order.
+6. Remove requested services.
+7. Create or replace chronjob schedulers, then remove requested schedulers.
+8. Remove requested volumes.
+9. Apply connection changes, check pending secret writes, and update redirects.
+
+Failures stop later stages. The manager must account for this order when
+planning commands that depend on a newly created resource or connection: service
+resource publication is complete before commands, while connection-plan
+operations happen afterward.
 
 It performs the operations explicitly represented by metadata:
 
@@ -2200,7 +2248,8 @@ Before declaring the manager implementation complete, verify:
 - Removal operations are explicit.
 - Connection operations use UUID-based resource references.
 - Redirect nil semantics are correct.
-- Any service command is a non-empty explicit string array; empty arrays are invalid for Docker, and no shell splitting or entrypoint override is assumed.
+- Any service startup `command` is a non-empty explicit string array; it changes Docker `Cmd` without shell splitting or entrypoint override.
+- Every `service_commands` entry names a service and supplies a non-empty argv with a nonblank executable; entries are ordered, target a manager-owned running container, and run before requested service removals.
 - Any `health_check` is a valid Docker test on a long-running service, and dependents wait until it is healthy.
 - No unsupported runner feature is assumed.
 - Errors are returned with useful context.
