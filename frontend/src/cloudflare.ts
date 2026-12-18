@@ -1,5 +1,6 @@
 import { isBareHostname, parseS3Connection, type S3Access, type S3Connection } from "./contracts";
-import type { OriginResponse, Sender, SenderRequest } from "./extensions";
+import type { Sender } from "./extensions";
+import { createCloudflareHttp } from "./cloudflare-http";
 
 export type Jurisdiction = "default" | "eu" | "us" | "fedramp";
 
@@ -20,19 +21,7 @@ export interface IssuedToken {
   secretAccessKey: string;
 }
 
-interface CloudflareEnvelope<T> {
-  success: boolean;
-  result: T;
-  result_info?: { total_pages?: number; cursor?: string };
-  errors?: Array<{ message?: string }>;
-}
-
-interface CloudflareRequest {
-  method: string;
-  path: string;
-  headers?: Record<string, string[]>;
-  body?: SenderRequest["body"];
-}
+type CloudflareEnvelope<T> = import("./cloudflare-http").CloudflareEnvelope<T>;
 
 export interface CloudflareClient {
   listAccounts(): Promise<readonly CloudflareAccount[]>;
@@ -67,31 +56,6 @@ const MAX_PAGES = 100;
 
 function isRecord(value: unknown): value is Record<string, any> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function parseOriginJson<T>(response: OriginResponse): CloudflareEnvelope<T> {
-  if (response.status < 200 || response.status >= 300) {
-    throw Object.assign(new Error(`Cloudflare API request failed (${response.status})`), {
-      status: response.status,
-      code: response.status >= 500 ? "cloudflare_server_error" : "cloudflare_rejected",
-    });
-  }
-  let payload: unknown;
-  try {
-    payload = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(response.bytes));
-  } catch {
-    throw new Error("Cloudflare API returned an invalid response");
-  }
-  if (!isRecord(payload) || typeof payload.success !== "boolean" || !Object.hasOwn(payload, "result")) {
-    throw new Error("Cloudflare API returned an invalid response");
-  }
-  if (!payload.success) {
-    throw Object.assign(new Error("Cloudflare API rejected the request"), {
-      status: response.status,
-      code: "cloudflare_rejected",
-    });
-  }
-  return payload as CloudflareEnvelope<T>;
 }
 
 function validateAccountId(value: string): void {
@@ -144,20 +108,7 @@ export function buildS3Connection(bucket: R2Bucket, token: IssuedToken, cdnDomai
 }
 
 export function createCloudflare(sender: Sender, accessToken: () => Promise<string>): CloudflareClient {
-  async function request<T>(request: CloudflareRequest): Promise<CloudflareEnvelope<T>> {
-    const token = await accessToken();
-    if (typeof token !== "string" || token.length === 0) throw new Error("Cloudflare authorization is unavailable");
-    const headers = {
-      Accept: ["application/json"],
-      Authorization: [`Bearer ${token}`],
-      ...(request.body === undefined ? {} : { "Content-Type": ["application/json"] }),
-      ...(request.headers ?? {}),
-    };
-    return parseOriginJson<T>(await sender.request({
-      ...request,
-      headers,
-    }));
-  }
+  const request = createCloudflareHttp(sender, accessToken).request;
 
   async function pageList<T>(path: (page: number) => string): Promise<T[]> {
     const items: T[] = [];

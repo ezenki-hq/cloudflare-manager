@@ -1,0 +1,95 @@
+import { describe, expect, it, vi } from "vitest";
+import { createCloudflareApi, compileApiPolicies } from "./cloudflare-api";
+import type { Sender, SenderRequest } from "./extensions";
+import type { CloudflareApiConnectOptions } from "./cloudflare-api-contracts";
+
+const accountId = "0123456789abcdef0123456789abcdef";
+const groupId = "abcdef0123456789abcdef0123456789";
+function envelope(result: unknown, result_info?: unknown) { return { status: 200, headers: {}, bytes: new TextEncoder().encode(JSON.stringify({ success: true, result, ...(result_info ? { result_info } : {}) })) }; }
+function senderFor(handler: (request: SenderRequest) => unknown): Sender {
+  return { approval: async () => "approved", register: async () => "approved", request: vi.fn(async (request: SenderRequest) => handler(request) as any) } as unknown as Sender;
+}
+
+describe("Cloudflare API discovery and policies", () => {
+  it("loads every permission group page using total_pages", async () => {
+    const sender = senderFor((request) => request.path.includes("page=1")
+      ? envelope([{ id: groupId, name: "Read", scopes: ["com.cloudflare.api.account"], is_selectable: true }], { total_pages: 2 })
+      : envelope([{ id: "11111111111111111111111111111111", name: "Write", scopes: ["com.cloudflare.api.account"], is_selectable: false }], { total_pages: 2 }));
+    const client = createCloudflareApi(sender, async () => "bearer");
+    await expect(client.listPermissionGroups(accountId)).resolves.toHaveLength(2);
+    expect(sender.request).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses total_count pagination and rejects a zone belonging to another account", async () => {
+    const sender = senderFor((request) => request.path.startsWith("/oauth/scopes?page=1")
+      ? envelope([{ id: "account.read" }], { total_count: 2, per_page: 1 })
+      : request.path.startsWith("/oauth/scopes?page=2")
+        ? envelope([{ id: "zone.read" }], { total_count: 2, per_page: 1 })
+        : envelope([{ id: "11111111111111111111111111111111", name: "example.com", account: { id: "22222222222222222222222222222222" } }], { total_pages: 1 }));
+    const client = createCloudflareApi(sender, async () => "bearer");
+    await expect(client.listOAuthScopes()).resolves.toEqual(["account.read", "zone.read"]);
+    await expect(client.listZones(accountId)).rejects.toThrow(/outside the selected account/);
+  });
+
+  it("compiles requested account, zone and bucket policies separately", () => {
+    const options: CloudflareApiConnectOptions = { accountId, policies: [
+      { permissionGroups: [{ id: groupId }], scope: { type: "account" } },
+      { permissionGroups: [{ name: "DNS Read" }], scope: { type: "zone", ids: ["11111111111111111111111111111111"] } },
+    ] };
+    const scopes = [
+      { type: "account" as const },
+      { type: "zone" as const, ids: ["11111111111111111111111111111111"] },
+    ];
+    const groups = [
+      { id: groupId, name: "Account Read", scopes: ["com.cloudflare.api.account"], is_selectable: true },
+      { id: "22222222222222222222222222222222", name: "DNS Read", scopes: ["com.cloudflare.api.account.zone"], is_selectable: true },
+    ];
+    expect(compileApiPolicies(options, { accountId, scopes, expiresAt: null }, groups)).toEqual([
+      { effect: "allow", permission_groups: [{ id: groupId, name: "Account Read" }], resources: { [`com.cloudflare.api.account.${accountId}`]: "*" } },
+      { effect: "allow", permission_groups: [{ id: groups[1].id, name: "DNS Read" }], resources: { "com.cloudflare.api.account.zone.11111111111111111111111111111111": "*" } },
+    ]);
+  });
+
+  it("keeps broad zone and bucket scopes account-local and requires compatible selectable groups", () => {
+    const options: CloudflareApiConnectOptions = { accountId, policies: [
+      { permissionGroups: [{ name: "DNS Read" }], scope: { type: "zone", all: true } },
+      { permissionGroups: [{ id: "11111111111111111111111111111111" }], scope: { type: "r2-bucket", all: true } },
+    ] };
+    const groups = [
+      { id: groupId, name: "DNS Read", scopes: ["com.cloudflare.api.account.zone"], is_selectable: true },
+      { id: "11111111111111111111111111111111", name: "R2 Read", scopes: ["com.cloudflare.edge.r2.bucket"], is_selectable: true },
+    ];
+    expect(compileApiPolicies(options, { accountId, scopes: [{ type: "zone", all: true }, { type: "r2-bucket", all: true }], expiresAt: null }, groups)).toEqual([
+      { effect: "allow", permission_groups: [{ id: groupId, name: "DNS Read" }], resources: { [`com.cloudflare.api.account.${accountId}`]: { "com.cloudflare.api.account.zone.*": "*" } } },
+      { effect: "allow", permission_groups: [{ id: groups[1].id, name: "R2 Read" }], resources: { [`com.cloudflare.api.account.${accountId}`]: { "com.cloudflare.edge.r2.bucket.*": "*" } } },
+    ]);
+    expect(() => compileApiPolicies(options, { accountId: "11111111111111111111111111111111", scopes: [{ type: "zone", all: true }, { type: "r2-bucket", all: true }], expiresAt: null }, groups)).toThrow(/does not match/);
+    expect(() => compileApiPolicies(options, { accountId, scopes: [{ type: "zone", all: true }, { type: "r2-bucket", all: true }], expiresAt: null }, groups.map((g) => ({ ...g, is_selectable: false })))).toThrow(/not selectable/);
+  });
+
+  it("creates one token with requested expiration and validates returned policies", async () => {
+    const policy = { effect: "allow" as const, permission_groups: [{ id: groupId, name: "Account Read" }], resources: { [`com.cloudflare.api.account.${accountId}`]: "*" as const } };
+    const requests: SenderRequest[] = [];
+    const sender = senderFor((request) => {
+      requests.push(request);
+      return envelope({ id: groupId, value: "one-time-value", policies: [policy], expires_on: "2099-01-01T00:00:00Z" });
+    });
+    const client = createCloudflareApi(sender, async () => "bearer");
+    await expect(client.issueApiToken(accountId, [policy], "manager-token", "2099-01-01T00:00:00Z")).resolves.toMatchObject({ id: groupId, value: "one-time-value", expiresAt: "2099-01-01T00:00:00Z" });
+    expect(requests[0].body).toEqual({ name: "manager-token", policies: [policy], expires_on: "2099-01-01T00:00:00Z" });
+  });
+
+  it("rejects an issued token whose returned policy grants more access", async () => {
+    const policy = { effect: "allow" as const, permission_groups: [{ id: groupId, name: "Account Read" }], resources: { [`com.cloudflare.api.account.${accountId}`]: "*" as const } };
+    const sender = senderFor(() => envelope({ id: groupId, value: "one-time-value", policies: [...[policy], { ...policy, resources: { "com.cloudflare.api.account.*": "*" } }] }));
+    const client = createCloudflareApi(sender, async () => "bearer");
+    await expect(client.issueApiToken(accountId, [policy], "manager-token")).rejects.toMatchObject({ stage: "token-create", tokenId: groupId, code: "credential_policy_mismatch" });
+  });
+
+  it("rejects a provider-scheduled expiration when none was requested", async () => {
+    const policy = { effect: "allow" as const, permission_groups: [{ id: groupId, name: "Account Read" }], resources: { [`com.cloudflare.api.account.${accountId}`]: "*" as const } };
+    const sender = senderFor(() => envelope({ id: groupId, value: "one-time-value", policies: [policy], expires_on: "2099-01-01T00:00:00Z" }));
+    await expect(createCloudflareApi(sender, async () => "bearer").issueApiToken(accountId, [policy], "manager-token"))
+      .rejects.toMatchObject({ stage: "token-create", tokenId: groupId, code: "credential_expiration_mismatch" });
+  });
+});
