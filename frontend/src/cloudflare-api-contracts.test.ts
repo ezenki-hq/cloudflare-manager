@@ -4,6 +4,15 @@ import { parseCloudflareApiConnectOptions } from "./cloudflare-api-contracts";
 const account = "0123456789abcdef0123456789abcdef";
 
 describe("Cloudflare API request contract", () => {
+  it("accepts zone and bucket scope families for user selection from discovered inventory", () => {
+    expect(parseCloudflareApiConnectOptions({ policies: [
+      { permissionGroups: [{ name: "Zone Reader" }], scope: { type: "zone" } },
+      { permissionGroups: [{ name: "R2 Reader" }], scope: { type: "r2-bucket" } },
+    ] })).toMatchObject({ policies: [
+      { scope: { type: "zone" } }, { scope: { type: "r2-bucket" } },
+    ] });
+  });
+
   it("parses separate permission policies and keeps the default expiration unset", () => {
     expect(parseCloudflareApiConnectOptions({
       policies: [

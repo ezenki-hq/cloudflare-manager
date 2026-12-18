@@ -31,6 +31,15 @@ function canonical(value: unknown): string {
   if (isRecord(value)) return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}`;
   return JSON.stringify(value);
 }
+function canonicalPolicies(value: unknown): string {
+  if (!Array.isArray(value)) return "invalid";
+  const normalized = value.map((item) => {
+    if (!isRecord(item)) return item;
+    const groups = Array.isArray(item.permission_groups) ? item.permission_groups.map((group) => isRecord(group) ? { id: group.id, name: group.name } : group).sort((a, b) => canonical(a).localeCompare(canonical(b))) : item.permission_groups;
+    return { effect: item.effect, permission_groups: groups, resources: item.resources };
+  }).sort((a, b) => canonical(a).localeCompare(canonical(b)));
+  return canonical(normalized);
+}
 
 export function compileApiPolicies(options: CloudflareApiConnectOptions, selection: ApiSelection, catalog: readonly CloudflareApiPermissionGroup[]): ApiPermissionPolicy[] {
   account(selection.accountId);
@@ -51,10 +60,16 @@ export function compileApiPolicies(options: CloudflareApiConnectOptions, selecti
     if (selected.type === "account") resources[`com.cloudflare.api.account.${selection.accountId}`] = "*";
     else if (selected.type === "zone") {
       if ("all" in selected) resources[`com.cloudflare.api.account.${selection.accountId}`] = { "com.cloudflare.api.account.zone.*": "*" };
-      else for (const zoneId of selected.ids) { if (!validId(zoneId)) throw new TypeError("Cloudflare zone ID is invalid"); resources[`com.cloudflare.api.account.zone.${zoneId}`] = "*"; }
+      else {
+        if (!selected.ids.length) throw new Error("Select at least one zone or explicitly select all zones");
+        for (const zoneId of selected.ids) { if (!validId(zoneId)) throw new TypeError("Cloudflare zone ID is invalid"); resources[`com.cloudflare.api.account.zone.${zoneId}`] = "*"; }
+      }
     } else if (selected.type === "r2-bucket") {
       if ("all" in selected) resources[`com.cloudflare.api.account.${selection.accountId}`] = { "com.cloudflare.edge.r2.bucket.*": "*" };
-      else for (const bucket of selected.buckets) resources[`com.cloudflare.edge.r2.bucket.${selection.accountId}_${bucket.jurisdiction}_${bucket.name}`] = "*";
+      else {
+        if (!selected.buckets.length) throw new Error("Select at least one R2 bucket or explicitly select all buckets");
+        for (const bucket of selected.buckets) resources[`com.cloudflare.edge.r2.bucket.${selection.accountId}_${bucket.jurisdiction}_${bucket.name}`] = "*";
+      }
     }
     return { effect: "allow", permission_groups: groups, resources };
   });
@@ -92,11 +107,12 @@ export function createCloudflareApi(sender: Sender, accessToken: () => Promise<s
       const created = await request<Record<string, unknown>>({ method: "POST", path: `/accounts/${accountId}/tokens`, body: { name: tokenName, policies: policies as unknown as JSONValue, ...(expiresAt === undefined ? {} : { expires_on: expiresAt }) } });
       const row = created.result;
       if (!isRecord(row) || !validId(row.id) || typeof row.value !== "string" || !row.value) throw Object.assign(new Error("Cloudflare created an incomplete credential"), { code: "credential_response_incomplete", stage: "token-create", ...(isRecord(row) && validId(row.id) ? { tokenId: row.id } : {}) });
-      const returnedPolicies = Array.isArray(row.policies) ? row.policies as ApiPermissionPolicy[] : (await this.getApiToken(accountId, row.id)).policies as ApiPermissionPolicy[];
-      if (canonical(returnedPolicies) !== canonical(policies)) throw Object.assign(new Error("Cloudflare returned an unexpected credential policy"), { code: "credential_policy_mismatch", stage: "token-create", tokenId: row.id });
-      const expiry = typeof row.expires_on === "string" ? row.expires_on : null;
+      const details = Array.isArray(row.policies) && typeof row.expires_on !== "undefined" ? row : await this.getApiToken(accountId, row.id);
+      const returnedPolicies = Array.isArray(details.policies) ? details.policies as ApiPermissionPolicy[] : [];
+      if (canonicalPolicies(returnedPolicies) !== canonicalPolicies(policies)) throw Object.assign(new Error("Cloudflare returned an unexpected credential policy"), { code: "credential_policy_mismatch", stage: "token-create", tokenId: row.id });
+      const expiry = typeof details.expires_on === "string" ? details.expires_on : null;
       if ((expiresAt ?? null) !== expiry) throw Object.assign(new Error("Cloudflare returned an unexpected credential expiration"), { code: "credential_expiration_mismatch", stage: "token-create", tokenId: row.id });
-      return { id: row.id, value: row.value, policies: returnedPolicies, expiresAt: expiry, ...(typeof row.not_before === "string" ? { notBefore: row.not_before } : {}) };
+      return { id: row.id, value: row.value, policies: returnedPolicies, expiresAt: expiry, ...(typeof details.not_before === "string" ? { notBefore: details.not_before } : {}) };
     },
     async getApiToken(accountId, tokenId) {
       account(accountId); if (!validId(tokenId)) throw new TypeError("Cloudflare token ID is invalid");

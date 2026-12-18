@@ -11,6 +11,23 @@ function senderFor(handler: (request: SenderRequest) => unknown): Sender {
 }
 
 describe("Cloudflare API discovery and policies", () => {
+  it("compiles user-selected zone and bucket scopes and rejects an empty inventory selection", () => {
+    const options: CloudflareApiConnectOptions = { policies: [
+      { permissionGroups: [{ name: "Zone Reader" }], scope: { type: "zone" } },
+      { permissionGroups: [{ name: "R2 Reader" }], scope: { type: "r2-bucket" } },
+    ] };
+    const groups = [
+      { id: "abcdef0123456789abcdef0123456789", name: "Zone Reader", scopes: ["com.cloudflare.api.account.zone"], is_selectable: true },
+      { id: "11111111111111111111111111111111", name: "R2 Reader", scopes: ["com.cloudflare.edge.r2.bucket"], is_selectable: true },
+    ];
+    const selected = { accountId, scopes: [
+      { type: "zone" as const, ids: ["22222222222222222222222222222222"] },
+      { type: "r2-bucket" as const, buckets: [{ name: "media", jurisdiction: "eu" as const }] },
+    ], expiresAt: null };
+    expect(compileApiPolicies(options, selected, groups)).toHaveLength(2);
+    expect(() => compileApiPolicies(options, { ...selected, scopes: [{ type: "zone", ids: [] }, selected.scopes[1]] }, groups)).toThrow(/Select at least one zone/);
+  });
+
   it("loads every permission group page using total_pages", async () => {
     const sender = senderFor((request) => request.path.includes("page=1")
       ? envelope([{ id: groupId, name: "Read", scopes: ["com.cloudflare.api.account"], is_selectable: true }], { total_pages: 2 })
@@ -97,6 +114,13 @@ describe("Cloudflare API discovery and policies", () => {
     const client = createCloudflareApi(sender, async () => "bearer");
     await expect(client.issueApiToken(accountId, [policy], "manager-token", "2099-01-01T00:00:00Z")).resolves.toMatchObject({ id: groupId, value: "one-time-value", expiresAt: "2099-01-01T00:00:00Z" });
     expect(requests[0].body).toEqual({ name: "manager-token", policies: [policy], expires_on: "2099-01-01T00:00:00Z" });
+  });
+
+  it("compares effective policy fields while ignoring Cloudflare-generated policy IDs and group metadata", async () => {
+    const requested = { effect: "allow" as const, permission_groups: [{ id: groupId, name: "Account Read" }], resources: { [`com.cloudflare.api.account.${accountId}`]: "*" as const } };
+    const returned = { ...requested, id: "policy-id", permission_groups: [{ ...requested.permission_groups[0], meta: { scopes: "com.cloudflare.api.account" } }] };
+    const sender = senderFor(() => envelope({ id: groupId, value: "one-time-value", policies: [returned] }));
+    await expect(createCloudflareApi(sender, async () => "bearer").issueApiToken(accountId, [requested], "manager-token")).resolves.toMatchObject({ policies: [returned] });
   });
 
   it("loads the authoritative token detail when create omits policies", async () => {

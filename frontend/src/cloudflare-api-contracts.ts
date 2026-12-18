@@ -66,6 +66,7 @@ export function parseCloudflareApiConnectOptions(value: unknown): CloudflareApiC
       if (scope.all === true && Object.hasOwn(scope, "ids")) throw new TypeError("All zones cannot be combined with explicit IDs");
       if (scope.all !== undefined && scope.all !== true) throw new TypeError("all must be true when specified");
       if (scope.all === true) return { permissionGroups: selectors, scope: { type: "zone" as const, all: true as const } };
+      if (scope.ids === undefined) return { permissionGroups: selectors, scope: { type: "zone" as const } };
       if (!Array.isArray(scope.ids) || !scope.ids.length || scope.ids.length > 500) throw new TypeError("Zone IDs must be nonempty");
       scope.ids.forEach((zoneId) => id(zoneId, "zone ID"));
       if (new Set(scope.ids).size !== scope.ids.length) throw new TypeError("Duplicate zone ID");
@@ -76,6 +77,7 @@ export function parseCloudflareApiConnectOptions(value: unknown): CloudflareApiC
       if (scope.all === true && Object.hasOwn(scope, "buckets")) throw new TypeError("All buckets cannot be combined with explicit buckets");
       if (scope.all !== undefined && scope.all !== true) throw new TypeError("all must be true when specified");
       if (scope.all === true) return { permissionGroups: selectors, scope: { type: "r2-bucket" as const, all: true as const } };
+      if (scope.buckets === undefined) return { permissionGroups: selectors, scope: { type: "r2-bucket" as const } };
       if (!Array.isArray(scope.buckets) || !scope.buckets.length || scope.buckets.length > 500) throw new TypeError("Buckets must be nonempty");
       const buckets = scope.buckets.map((bucket) => {
         if (!record(bucket)) throw new TypeError("Bucket selector must be an object");
@@ -104,7 +106,32 @@ export function parseCloudflareApiConnection(value: unknown): CloudflareApiConne
   exact(value, ["version", "apiToken", "tokenId", "accountId", "policies", "authorizedResources", "expiresAt", "notBefore"]);
   if (value.version !== 1) throw new TypeError("Unsupported connection version");
   text(value.apiToken, "apiToken"); id(value.tokenId, "tokenId"); id(value.accountId, "accountId");
-  if (!Array.isArray(value.policies) || !value.policies.length || !Array.isArray(value.authorizedResources)) throw new TypeError("Connection policies and resources must be arrays");
+  if (!Array.isArray(value.policies) || !value.policies.length || value.policies.length > 20 || !Array.isArray(value.authorizedResources) || !value.authorizedResources.length) throw new TypeError("Connection policies and resources must be nonempty arrays");
+  for (const policy of value.policies) {
+    if (!record(policy)) throw new TypeError("Invalid Cloudflare policy");
+    exact(policy, ["effect", "permission_groups", "resources"]);
+    if (policy.effect !== "allow" || !Array.isArray(policy.permission_groups) || !policy.permission_groups.length || !record(policy.resources) || !Object.keys(policy.resources).length) throw new TypeError("Invalid Cloudflare policy");
+    const groupIds: string[] = [];
+    for (const group of policy.permission_groups) {
+      if (!record(group)) throw new TypeError("Invalid permission group");
+      exact(group, ["id", "name"]); id(group.id, "permission group ID"); text(group.name, "permission group name"); groupIds.push(group.id);
+    }
+    if (new Set(groupIds).size !== groupIds.length) throw new TypeError("Duplicate permission group");
+    for (const [key, grant] of Object.entries(policy.resources)) {
+      text(key, "resource selector");
+      if (grant === "*") continue;
+      if (!record(grant) || !Object.keys(grant).length || Object.entries(grant).some(([child, permission]) => !child || permission !== "*")) throw new TypeError("Invalid policy resource grant");
+    }
+  }
+  for (const resource of value.authorizedResources) {
+    if (!record(resource)) throw new TypeError("Invalid authorized resource");
+    if (resource.type === "account") { exact(resource, ["type", "accountId"]); id(resource.accountId, "account ID"); }
+    else if (resource.type === "zone") { exact(resource, ["type", "accountId", "zoneId"]); id(resource.accountId, "account ID"); id(resource.zoneId, "zone ID"); }
+    else if (resource.type === "all-zones" || resource.type === "all-r2-buckets") { exact(resource, ["type", "accountId"]); id(resource.accountId, "account ID"); }
+    else if (resource.type === "r2-bucket") { exact(resource, ["type", "accountId", "name", "jurisdiction"]); id(resource.accountId, "account ID"); text(resource.name, "bucket name"); if (!jurisdictions.includes(resource.jurisdiction as Jurisdiction)) throw new TypeError("Unsupported bucket jurisdiction"); }
+    else throw new TypeError("Unsupported authorized resource type");
+    if (resource.accountId !== value.accountId) throw new TypeError("Authorized resource belongs to a different account");
+  }
   if (value.expiresAt !== null && (typeof value.expiresAt !== "string" || !Number.isFinite(Date.parse(value.expiresAt)))) throw new TypeError("Invalid expiration");
   if (value.notBefore !== undefined && (typeof value.notBefore !== "string" || !Number.isFinite(Date.parse(value.notBefore)))) throw new TypeError("Invalid notBefore");
   return value as unknown as CloudflareApiConnection;
