@@ -1,6 +1,7 @@
 import { createCoreActions, type OwnedResource } from "@ezenki/deploy-commander-manager-sdk-core";
 import { RPC, type Wire } from "@ezenki/deploy-commander-installer-interface";
 import { parseManagerRequest, parseS3ConnectOptions, type ManagerRequest, type S3ConnectOptions } from "./contracts";
+import { parseCloudflareApiConnectOptions, type CloudflareApiConnectOptions } from "./cloudflare-api-contracts";
 
 export interface ResourceRegistration {
   key: string;
@@ -13,6 +14,7 @@ export interface ResourceRegistration {
 
 export const registrations: readonly ResourceRegistration[] = [
   { key: "cloudflare-r2-s3", kind: "s3", name: "Cloudflare R2 S3", external: true, labels: { cdn: "supported" }, actions: ["connect"] },
+  { key: "cloudflare-api", kind: "cloudflare-api", name: "Cloudflare API", external: true, labels: {}, actions: ["connect"] },
 ];
 
 export type RegistrationState =
@@ -38,6 +40,10 @@ export interface ResolvedConnectRequest {
   options: S3ConnectOptions;
 }
 
+export interface ResolvedApiConnectRequest extends Omit<ResolvedConnectRequest, "options"> {
+  options: CloudflareApiConnectOptions;
+}
+
 export interface ResolvedActionRequest {
   resourceId: string;
   resourceName: string;
@@ -52,6 +58,7 @@ export type ResourceActionHandler = (metadata: Record<string, unknown>) => unkno
 
 export const resourceActionHandlers: Readonly<Record<string, ResourceActionHandler>> = {
   "s3:connect": parseS3ConnectOptions,
+  "cloudflare-api:connect": parseCloudflareApiConnectOptions,
 };
 
 const LEGACY_MARKER = { provider: "cloudflare-r2", role: "provisioner", contract_version: 1 } as const;
@@ -239,4 +246,10 @@ export async function resolveRequest(
     registration: resolved.registration,
     options: resolved.options as S3ConnectOptions,
   };
+}
+
+export async function resolveApiRequest(wire: Wire, value: unknown): Promise<ResolvedApiConnectRequest> {
+  const resolved = await resolveActionRequest(wire, value);
+  if (resolved.registration.kind !== "cloudflare-api" || resolved.action !== "connect") throw new Error("Requested action is unsupported");
+  return { ...resolved, options: resolved.options as CloudflareApiConnectOptions };
 }

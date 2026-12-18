@@ -30,8 +30,10 @@ function fakeWire(responses: Record<string, unknown>, requests: Array<{ request:
 }
 
 describe("Cloudflare resource registration", () => {
-  it("publishes the single MVP registration", () => {
-    expect(registrations).toEqual([definition]);
+  it("publishes independent S3 and Cloudflare API registrations", () => {
+    expect(registrations).toEqual([definition, {
+      key: "cloudflare-api", kind: "cloudflare-api", name: "Cloudflare API", external: true, labels: {}, actions: ["connect"],
+    }]);
   });
 
   it("creates the external S3 resource with its logical key and supported action", async () => {
