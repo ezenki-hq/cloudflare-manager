@@ -27,9 +27,13 @@ export function createCloudflareHttp(sender: Sender, accessToken: () => Promise<
         if (!Array.isArray(response.result)) throw new Error("Cloudflare API returned an invalid list");
         items.push(...response.result as T[]);
         const info = response.result_info ?? {};
-        if (Number.isSafeInteger(info.total_pages)) totalPages = info.total_pages;
-        else if (Number.isSafeInteger(info.total_count) && Number.isSafeInteger(info.per_page) && info.per_page > 0) totalPages = Math.max(1, Math.ceil(info.total_count / info.per_page));
-        else totalPages = 1;
+        if (Object.hasOwn(info, "total_pages")) {
+          if (!Number.isSafeInteger(info.total_pages) || info.total_pages < 1) throw new Error("Cloudflare returned invalid pagination");
+          totalPages = info.total_pages;
+        } else if (Object.hasOwn(info, "total_count") || Object.hasOwn(info, "per_page")) {
+          if (!Number.isSafeInteger(info.total_count) || !Number.isSafeInteger(info.per_page) || info.total_count < 0 || info.per_page < 1) throw new Error("Cloudflare returned invalid pagination");
+          totalPages = Math.max(1, Math.ceil(info.total_count / info.per_page));
+        } else totalPages = 1;
         if (totalPages !== null && page >= totalPages) return items;
         if (!response.result.length) throw new Error("Cloudflare returned an incomplete page");
       }

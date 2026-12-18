@@ -31,6 +31,13 @@ describe("Cloudflare API discovery and policies", () => {
     await expect(client.listZones(accountId)).rejects.toThrow(/outside the selected account/);
   });
 
+  it("rejects invalid pagination and does not silently accept an empty incomplete page", async () => {
+    const invalid = createCloudflareApi(senderFor(() => envelope([], { total_pages: 0 })), async () => "bearer");
+    await expect(invalid.listOAuthScopes()).rejects.toThrow(/invalid pagination/);
+    const empty = createCloudflareApi(senderFor(() => envelope([], { total_count: 51, per_page: 50 })), async () => "bearer");
+    await expect(empty.listOAuthScopes()).rejects.toThrow(/incomplete page/);
+  });
+
   it("compiles requested account, zone and bucket policies separately", () => {
     const options: CloudflareApiConnectOptions = { accountId, policies: [
       { permissionGroups: [{ id: groupId }], scope: { type: "account" } },
@@ -50,6 +57,17 @@ describe("Cloudflare API discovery and policies", () => {
     ]);
   });
 
+  it("scopes concrete R2 buckets by account, jurisdiction, and bucket name", () => {
+    const options: CloudflareApiConnectOptions = { policies: [{ permissionGroups: [{ name: "R2 Object Read" }], scope: { type: "r2-bucket", buckets: [
+      { name: "assets", jurisdiction: "default" }, { name: "assets", jurisdiction: "eu" },
+    ] } }] };
+    const groups = [{ id: groupId, name: "R2 Object Read", scopes: ["com.cloudflare.edge.r2.bucket"], is_selectable: true }];
+    expect(compileApiPolicies(options, { accountId, scopes: [{ type: "r2-bucket", buckets: options.policies[0].scope.type === "r2-bucket" && "buckets" in options.policies[0].scope ? options.policies[0].scope.buckets! : [] }], expiresAt: null }, groups)[0].resources).toEqual({
+      [`com.cloudflare.edge.r2.bucket.${accountId}_default_assets`]: "*",
+      [`com.cloudflare.edge.r2.bucket.${accountId}_eu_assets`]: "*",
+    });
+  });
+
   it("keeps broad zone and bucket scopes account-local and requires compatible selectable groups", () => {
     const options: CloudflareApiConnectOptions = { accountId, policies: [
       { permissionGroups: [{ name: "DNS Read" }], scope: { type: "zone", all: true } },
@@ -65,6 +83,8 @@ describe("Cloudflare API discovery and policies", () => {
     ]);
     expect(() => compileApiPolicies(options, { accountId: "11111111111111111111111111111111", scopes: [{ type: "zone", all: true }, { type: "r2-bucket", all: true }], expiresAt: null }, groups)).toThrow(/does not match/);
     expect(() => compileApiPolicies(options, { accountId, scopes: [{ type: "zone", all: true }, { type: "r2-bucket", all: true }], expiresAt: null }, groups.map((g) => ({ ...g, is_selectable: false })))).toThrow(/not selectable/);
+    expect(() => compileApiPolicies({ ...options, policies: [{ ...options.policies[0], permissionGroups: [{ name: "Missing" }] }, options.policies[1]] }, { accountId, scopes: [{ type: "zone", all: true }, { type: "r2-bucket", all: true }], expiresAt: null }, groups)).toThrow(/unavailable/);
+    expect(() => compileApiPolicies({ ...options, policies: [{ ...options.policies[0], permissionGroups: [{ name: "DNS Read" }] }, options.policies[1]] }, { accountId, scopes: [{ type: "zone", all: true }, { type: "r2-bucket", all: true }], expiresAt: null }, [...groups, groups[0]])).toThrow(/unavailable/);
   });
 
   it("creates one token with requested expiration and validates returned policies", async () => {
