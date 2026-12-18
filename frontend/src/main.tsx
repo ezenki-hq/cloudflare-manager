@@ -1,13 +1,14 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { createWire, type Wire } from "@ezenki/deploy-commander-installer-interface";
+import type { Wire } from "@ezenki/deploy-commander-installer-interface";
 import "@ezenki/deploy-commander-manager-sdk-react/styles.css";
 import { App } from "./App";
 import { readManagerConfig } from "./config";
+import { createRunAwareWire } from "./run-events";
 import "./styles.css";
 
 type WireFactory = () => Wire;
-const defaultWireFactory: WireFactory = () => createWire(async () => ({ ok: false, error: { message: "Unsupported interface call" } }));
+const defaultWireFactory: WireFactory = () => createRunAwareWire(async () => ({ ok: false, error: { message: "Unsupported interface call" } }));
 
 export function ManagerInterfaceRoot({ embedded = window.parent !== window, wireFactory = defaultWireFactory }: { embedded?: boolean; wireFactory?: WireFactory }): ReactNode {
   const [wire, setWire] = useState<Wire | null>(null);
