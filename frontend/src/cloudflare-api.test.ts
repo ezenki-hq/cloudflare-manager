@@ -99,6 +99,28 @@ describe("Cloudflare API discovery and policies", () => {
     expect(requests[0].body).toEqual({ name: "manager-token", policies: [policy], expires_on: "2099-01-01T00:00:00Z" });
   });
 
+  it("loads the authoritative token detail when create omits policies", async () => {
+    const policy = { effect: "allow" as const, permission_groups: [{ id: groupId, name: "Account Read" }], resources: { [`com.cloudflare.api.account.${accountId}`]: "*" as const } };
+    const paths: string[] = [];
+    const sender = senderFor((request) => {
+      paths.push(request.path);
+      return request.method === "POST"
+        ? envelope({ id: groupId, value: "one-time-value" })
+        : envelope({ id: groupId, policies: [policy] });
+    });
+    await expect(createCloudflareApi(sender, async () => "bearer").issueApiToken(accountId, [policy], "manager-token"))
+      .resolves.toMatchObject({ id: groupId, policies: [policy], expiresAt: null });
+    expect(paths).toEqual([`/accounts/${accountId}/tokens`, `/accounts/${accountId}/tokens/${groupId}`]);
+  });
+
+  it.each([
+    { id: "bad", value: "one-time-value", policies: [] },
+    { id: groupId, value: "", policies: [] },
+  ])("rejects malformed token issuance data %#", async (result) => {
+    await expect(createCloudflareApi(senderFor(() => envelope(result)), async () => "bearer").issueApiToken(accountId, [], "manager-token"))
+      .rejects.toMatchObject({ stage: "token-create", code: "credential_response_incomplete" });
+  });
+
   it("rejects an issued token whose returned policy grants more access", async () => {
     const policy = { effect: "allow" as const, permission_groups: [{ id: groupId, name: "Account Read" }], resources: { [`com.cloudflare.api.account.${accountId}`]: "*" as const } };
     const sender = senderFor(() => envelope({ id: groupId, value: "one-time-value", policies: [...[policy], { ...policy, resources: { "com.cloudflare.api.account.*": "*" } }] }));
