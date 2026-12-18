@@ -102,18 +102,21 @@ function RegistrationHome({ wire, config }: { wire: Wire; config: ManagerConfig 
 }
 
 function RequestRouter(props: { wire: Wire; request: unknown; callingManagerId: string; config: ManagerConfig; complete(result: ConnectionResult): void; fail(error: { message: string; status?: number; details?: unknown }): void }): ReactNode {
-  const [kind, setKind] = useState<string | null>(null);
+  const [route, setRoute] = useState<{ identity: string; kind: string } | null>(null);
+  let identity: string;
+  try { identity = `${props.callingManagerId}:${JSON.stringify(props.request) ?? ""}`; }
+  catch { identity = `${props.callingManagerId}:invalid-request`; }
   useEffect(() => {
     let active = true;
     void resolveActionRequest(props.wire, props.request).then((action) => {
       if (action.callingManagerId !== props.callingManagerId) throw new Error("Caller changed");
-      if (active) setKind(action.registration.kind);
-    }).catch(() => { if (active) { setKind("invalid"); props.fail({ message: "The connection request is invalid or the resource is unavailable.", status: 400 }); } });
+      if (active) setRoute({ identity, kind: action.registration.kind });
+    }).catch(() => { if (active) { setRoute({ identity, kind: "invalid" }); props.fail({ message: "The connection request is invalid or the resource is unavailable.", status: 400 }); } });
     return () => { active = false; };
-  }, [props.wire, props.request, props.callingManagerId]);
-  if (!kind) return <main className="dcmsdk-installer-shell"><div className="dcmsdk-installer-content"><p role="status">Verifying the requested Cloudflare resource…</p></div></main>;
-  if (kind === "s3") return <ConnectView {...props} />;
-  if (kind === "cloudflare-api") return <CloudflareApiConnectView {...props} />;
+  }, [props.wire, props.request, props.callingManagerId, identity]);
+  if (!route || route.identity !== identity) return <main className="dcmsdk-installer-shell"><div className="dcmsdk-installer-content"><p role="status">Verifying the requested Cloudflare resource…</p></div></main>;
+  if (route.kind === "s3") return <ConnectView {...props} />;
+  if (route.kind === "cloudflare-api") return <CloudflareApiConnectView {...props} />;
   return <main className="dcmsdk-installer-shell"><div className="dcmsdk-installer-content"><p role="alert">This resource kind is not supported.</p></div></main>;
 }
 

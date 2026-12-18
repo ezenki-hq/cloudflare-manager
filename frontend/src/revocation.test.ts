@@ -32,7 +32,7 @@ describe("Cloudflare API runner revocation", () => {
     const receipt = await import("./cloudflare-api-operation").then((module) => module.issuanceReceiptKey(target));
     const calls: Array<{ request: string; payload: any }> = [];
     const owned = { resource: { id: target.resourceId, name: "Cloudflare API", type: "cloudflare-api", manager: "owner", external: true, created_at: "", updated_at: "", labels: {} }, config: { id: target.resourceId, name: "Cloudflare API", resource_type: "cloudflare-api", manager: "owner", agent: "agent", external: true, created_at: "", updated_at: "", metadata: { registrationKey: "cloudflare-api" } } };
-    const metadata = { version: 1, apiToken: "secret", tokenId: target.tokenId, accountId: target.accountId, policies: [{ effect: "allow", permission_groups: [{ id: target.tokenId, name: "read" }], resources: { account: "*" } }], authorizedResources: [{ type: "account", accountId: target.accountId }], expiresAt: null };
+    const metadata = { version: 1, apiToken: "secret", tokenId: target.tokenId, accountId: target.accountId, policies: [{ effect: "allow", permission_groups: [{ id: target.tokenId, name: "read" }], resources: { [`com.cloudflare.api.account.${target.accountId}`]: "*" } }], authorizedResources: [{ type: "account", accountId: target.accountId }], expiresAt: null };
     const detail = { connection: { id: target.connectionId, resource: target.resourceId, manager: target.consumerManagerId, external: true, created_at: "", updated_at: "", labels: {} }, config: { id: target.connectionId, resource: target.resourceId, manager: target.consumerManagerId, name: "API", resource_type: "cloudflare-api", external: true, created_at: "", updated_at: "", agent: "", metadata } };
     let receiptPresent = true;
     const wire = { sendRPC: vi.fn(async ({ request, payload }: any) => {
@@ -48,7 +48,7 @@ describe("Cloudflare API runner revocation", () => {
     await expect(loadRevocationTarget(wire, target.resourceId, "different-connection")).rejects.toThrow();
     detail.config.metadata.accountId = "22222222222222222222222222222222";
     detail.config.metadata.authorizedResources[0].accountId = "22222222222222222222222222222222";
-    await expect(loadRevocationTarget(wire, target.resourceId, target.connectionId)).rejects.toThrow(/provenance is missing/);
+    await expect(loadRevocationTarget(wire, target.resourceId, target.connectionId)).rejects.toThrow(/different account/);
     detail.config.metadata.accountId = target.accountId;
     detail.config.metadata.authorizedResources[0].accountId = target.accountId;
     receiptPresent = false;
@@ -58,7 +58,7 @@ describe("Cloudflare API runner revocation", () => {
   it("starts only after verifying provenance and keeps authorization in the initial secret field", async () => {
     const receipt = await import("./cloudflare-api-operation").then((module) => module.issuanceReceiptKey(target));
     const resource = { resource: { id: target.resourceId, type: "cloudflare-api", name: "Cloudflare API", manager: "owner", external: true, created_at: "", updated_at: "", labels: {} }, config: { id: target.resourceId, name: "Cloudflare API", resource_type: "cloudflare-api", manager: "owner", agent: "agent", external: true, created_at: "", updated_at: "", metadata: { registrationKey: "cloudflare-api" } } };
-    const connection = { connection: { id: target.connectionId, resource: target.resourceId, manager: target.consumerManagerId, external: true, created_at: "", updated_at: "", labels: {} }, config: { id: target.connectionId, resource: target.resourceId, manager: target.consumerManagerId, name: "API", resource_type: "cloudflare-api", external: true, created_at: "", updated_at: "", agent: "", metadata: { version: 1, apiToken: "secret", tokenId: target.tokenId, accountId: target.accountId, policies: [{ effect: "allow", permission_groups: [{ id: target.tokenId, name: "read" }], resources: { account: "*" } }], authorizedResources: [{ type: "account", accountId: target.accountId }], expiresAt: null } } };
+    const connection = { connection: { id: target.connectionId, resource: target.resourceId, manager: target.consumerManagerId, external: true, created_at: "", updated_at: "", labels: {} }, config: { id: target.connectionId, resource: target.resourceId, manager: target.consumerManagerId, name: "API", resource_type: "cloudflare-api", external: true, created_at: "", updated_at: "", agent: "", metadata: { version: 1, apiToken: "secret", tokenId: target.tokenId, accountId: target.accountId, policies: [{ effect: "allow", permission_groups: [{ id: target.tokenId, name: "read" }], resources: { [`com.cloudflare.api.account.${target.accountId}`]: "*" } }], authorizedResources: [{ type: "account", accountId: target.accountId }], expiresAt: null } } };
     const calls: Array<{ request: string; payload: any }> = [];
     const wire = { sendRPC: vi.fn(async ({ request, payload }: any) => {
       calls.push({ request, payload });

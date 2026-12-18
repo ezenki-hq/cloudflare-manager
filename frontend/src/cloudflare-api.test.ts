@@ -55,6 +55,21 @@ describe("Cloudflare API discovery and policies", () => {
     await expect(empty.listOAuthScopes()).rejects.toThrow(/incomplete page/);
   });
 
+  it("fails closed when Cloudflare repeats a page, changes pagination totals, or omits metadata for a full page", async () => {
+    const repeated = createCloudflareApi(senderFor(() => envelope([{ id: "account.read" }], { total_pages: 2 })), async () => "bearer");
+    await expect(repeated.listOAuthScopes()).rejects.toThrow(/repeated a pagination page/);
+    const inconsistent = createCloudflareApi(senderFor((request) => request.path.includes("page=1")
+      ? envelope([{ id: "account.read" }], { total_pages: 2 })
+      : envelope([{ id: "zone.read" }], { total_pages: 3 })), async () => "bearer");
+    await expect(inconsistent.listOAuthScopes()).rejects.toThrow(/inconsistent pagination/);
+    const inconsistentCount = createCloudflareApi(senderFor((request) => request.path.includes("page=1")
+      ? envelope([{ id: "account.read" }], { total_count: 3, per_page: 2 })
+      : envelope([{ id: "zone.read" }], { total_count: 4, per_page: 2 })), async () => "bearer");
+    await expect(inconsistentCount.listOAuthScopes()).rejects.toThrow(/inconsistent pagination/);
+    const missing = createCloudflareApi(senderFor(() => envelope(Array.from({ length: 50 }, (_, index) => ({ id: `scope.${index}` })))), async () => "bearer");
+    await expect(missing.listOAuthScopes()).rejects.toThrow(/omitted pagination metadata/);
+  });
+
   it("compiles requested account, zone and bucket policies separately", () => {
     const options: CloudflareApiConnectOptions = { accountId, policies: [
       { permissionGroups: [{ id: groupId }], scope: { type: "account" } },
