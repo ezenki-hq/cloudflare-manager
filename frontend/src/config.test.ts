@@ -26,9 +26,28 @@ describe("public manager configuration", () => {
           },
         },
       },
+      apiOAuth: { kind: "missing", message: "Configure the Cloudflare OAuth client ID, HTTPS return URL, and verified API scope profile to authorize Cloudflare API connections." },
       oauthManagerId: "oauth-manager",
       senderManagerId: "sender-manager",
     });
+  });
+
+  it("keeps the API OAuth profile independent from the S3 profiles", () => {
+    const missingApi = readManagerConfig(valid);
+    expect(missingApi.oauth.kind).toBe("configured");
+    expect(missingApi.apiOAuth?.kind).toBe("missing");
+    const withApi = readManagerConfig({ ...valid, VITE_CLOUDFLARE_OAUTH_API_SCOPES: "account.read account_api_tokens:create" });
+    expect(withApi.oauth.kind).toBe("configured");
+    expect(withApi.apiOAuth).toEqual({ kind: "configured", settings: { clientId: "public-client-id", returnUrl: valid.VITE_CLOUDFLARE_OAUTH_RETURN_URL, scopes: ["account.read", "account_api_tokens:create"] } });
+    const missingS3 = readManagerConfig({ VITE_CLOUDFLARE_OAUTH_CLIENT_ID: "public-client-id", VITE_CLOUDFLARE_OAUTH_RETURN_URL: valid.VITE_CLOUDFLARE_OAUTH_RETURN_URL, VITE_CLOUDFLARE_OAUTH_API_SCOPES: "account.read" });
+    expect(missingS3.oauth.kind).toBe("missing");
+    expect(missingS3.apiOAuth?.kind).toBe("configured");
+  });
+
+  it.each(["", "read read"]) ("disables only API OAuth for invalid API scope lists: %s", (value) => {
+    const result = readManagerConfig({ ...valid, VITE_CLOUDFLARE_OAUTH_API_SCOPES: value });
+    expect(result.oauth.kind).toBe("configured");
+    expect(result.apiOAuth?.kind).toBe("missing");
   });
 
   it.each([

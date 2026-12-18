@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Wire } from "@ezenki/deploy-commander-installer-interface";
-import { createOAuth, type OAuthSettings } from "./oauth";
+import { createApiOAuth, createOAuth, type OAuthSettings } from "./oauth";
 
 const settings: OAuthSettings = {
   clientId: "public-client",
@@ -43,5 +43,21 @@ describe("Cloudflare OAuth", () => {
   it("rejects malformed authorization responses", async () => {
     const { wire } = wireFor([{ authorization_id: "a", expires_at: "bad", authorization_url: "javascript:alert(1)", callback_url: "https://oauth.example/callback" }]);
     await expect(createOAuth(wire, "oauth", settings, "read-write").begin()).rejects.toThrow();
+  });
+
+  it("uses a distinct Cloudflare API token profile and verifies its granted scopes", async () => {
+    const { wire, calls } = wireFor([{ authorization_id: "attempt", expires_at: "2026-12-18T23:00:00Z", authorization_url: "https://oauth-manager.example/start", callback_url: "https://oauth-manager.example/return" }]);
+    const api = createApiOAuth(wire, "oauth", { clientId: settings.clientId, returnUrl: settings.returnUrl, scopes: ["account.read", "account_api_tokens:create"] });
+    await api.begin();
+    const body = JSON.stringify(calls);
+    expect(body).toContain("cloudflare-api-");
+    expect(body).toContain("account_api_tokens:create");
+    expect(body).not.toContain("cloudflare-r2-");
+  });
+
+  it("rejects an API access token when an API scope was not granted", async () => {
+    const { wire } = wireFor([{ access_token: "sensitive", granted_scopes: ["account.read"] }]);
+    const api = createApiOAuth(wire, "oauth", { clientId: settings.clientId, returnUrl: settings.returnUrl, scopes: ["account_api_tokens:create"] });
+    await expect(api.accessToken()).rejects.toMatchObject({ code: "insufficient_scope" });
   });
 });

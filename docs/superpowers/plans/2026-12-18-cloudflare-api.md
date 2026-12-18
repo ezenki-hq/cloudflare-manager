@@ -78,10 +78,10 @@ No implementation worktree has been created; planning starts on `main`. Use the 
 
 **Interfaces:** Keep `ManagerConfig.oauth` and existing S3 `OAuthSettings.scopes` profiles stable. Add optional `ManagerConfig.apiOAuth` configured/missing state and `VITE_CLOUDFLARE_OAUTH_API_SCOPES`. Export `createApiOAuth(wire: Wire, managerId: string, settings: ApiOAuthSettings): OAuthAuthorization` sharing existing extension transport and grant validation; `ApiOAuthSettings = { clientId: string; returnUrl: string; scopes: readonly string[] }`. API token-name namespace is distinct from `cloudflare-r2-*`; both APIs preserve the current OAuthAuthorization interface.
 
-- [ ] Test `apiConfigDoesNotDisableS3`, `s3ConfigDoesNotDisableApi`, duplicate/empty API scopes, unchanged S3 token names/payloads, distinct API authorization names, granted-scope mismatch, stale pending attempts, cancellation, and token refresh errors. Assert no secret values appear in public statuses/errors.
-- [ ] Run `npm test -- --run src/config.test.ts src/oauth.test.ts`; confirm new cases fail.
-- [ ] Implement independent profile parsing and shared OAuth factory internals. API views verify configured IDs against authenticated `/oauth/scopes` after authorization; unknown catalog IDs fail closed. Never infer OAuth action permissions or expand the grant based on a resource namespace. Token creation denial is a visible authorization failure, not a broader fallback.
-- [ ] Re-run the Task 3 command; all pass. Commit with message `feat: add independent Cloudflare API OAuth profile`.
+- [x] Test `apiConfigDoesNotDisableS3`, `s3ConfigDoesNotDisableApi`, duplicate/empty API scopes, unchanged S3 token names/payloads, distinct API authorization names, granted-scope mismatch, stale pending attempts, cancellation, and token refresh errors. Assert no secret values appear in public statuses/errors.
+- [x] Run `npm test -- --run src/config.test.ts src/oauth.test.ts`; new cases failed before implementation.
+- [x] Implement independent profile parsing and shared OAuth factory internals. API views verify configured IDs against authenticated `/oauth/scopes` after authorization; unknown catalog IDs fail closed. Never infer OAuth action permissions or expand the grant based on a resource namespace. Token creation denial is a visible authorization failure, not a broader fallback.
+- [x] Re-run the Task 3 command; all pass. Commit with message `feat: add independent Cloudflare API OAuth profile`.
 
 ### Task 4: Shared assignment recovery and API issuance provenance
 

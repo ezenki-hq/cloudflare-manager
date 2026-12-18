@@ -8,6 +8,12 @@ export interface OAuthSettings {
   scopes: Record<S3Access, readonly string[]>;
 }
 
+export interface ApiOAuthSettings {
+  clientId: string;
+  returnUrl: string;
+  scopes: readonly string[];
+}
+
 export interface OAuthAttempt {
   authorizationId: string;
   expiresAt: string;
@@ -52,9 +58,22 @@ function scopesCover(granted: unknown, expected: readonly string[]): boolean {
 }
 
 export function createOAuth(wire: Wire, managerId: string, settings: OAuthSettings, access: S3Access): OAuthAuthorization {
+  return createProfileOAuth(wire, managerId, settings, tokenName(settings, access), settings.scopes[access]);
+}
+
+export function createApiOAuth(wire: Wire, managerId: string, settings: ApiOAuthSettings): OAuthAuthorization {
+  const name = `cloudflare-api-${btoa(settings.clientId).replace(/=+$/g, "")}`;
+  return createProfileOAuth(wire, managerId, settings, name, settings.scopes);
+}
+
+function createProfileOAuth(
+  wire: Wire,
+  managerId: string,
+  settings: Pick<OAuthSettings, "clientId" | "returnUrl">,
+  name: string,
+  expectedScopes: readonly string[],
+): OAuthAuthorization {
   const extensions = createExtensionActions(wire);
-  const name = tokenName(settings, access);
-  const expectedScopes = settings.scopes[access];
 
   async function call<T>(metadata: JSONValue): Promise<T> {
     const response = await extensions.callExtension(managerId, metadata);

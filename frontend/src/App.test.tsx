@@ -6,12 +6,12 @@ import { createCoreActions } from "@ezenki/deploy-commander-manager-sdk-core";
 import { ManagerInvocationSection } from "@ezenki/deploy-commander-manager-sdk-react";
 import { App } from "./App";
 
-const config = { oauth: { kind: "missing" as const, message: "OAuth setup missing" } };
+const config = { oauth: { kind: "missing" as const, message: "OAuth setup missing" }, apiOAuth: { kind: "missing" as const, message: "API OAuth setup missing" } };
 const configured = { oauth: { kind: "configured" as const, settings: {
   clientId: "public-client",
   returnUrl: "https://manager.example/callback",
   scopes: { "read-only": ["account.read", "r2.read", "tokens.manage"], "read-write": ["account.read", "r2.read", "tokens.manage"] },
-} } };
+} }, apiOAuth: { kind: "missing" as const, message: "API OAuth setup missing" } };
 
 function base64Json(value: unknown): string {
   const bytes = new TextEncoder().encode(JSON.stringify(value));
