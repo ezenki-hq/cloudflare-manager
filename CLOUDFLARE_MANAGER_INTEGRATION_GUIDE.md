@@ -1,8 +1,8 @@
 # Cloudflare Manager integration guide
 
-Cloudflare Manager publishes one external `s3` resource named **Cloudflare R2 S3**, labeled `cdn: supported`, with the `connect` action. The label advertises a capability; individual buckets may or may not have an active CDN domain. The manager discovers existing buckets during a request and connects one bucket at a time.
+Cloudflare Manager publishes two independent external resources: **Cloudflare R2 S3** (`s3`, key `cloudflare-r2-s3`) and **Cloudflare API** (`cloudflare-api`, key `cloudflare-api`). Both expose `connect`. S3 advertises `cdn: supported`; individual buckets may or may not have an active CDN domain. API connections issue reviewed account-owned Cloudflare API tokens. Resource kind determines which request metadata and connection contract apply.
 
-This guide covers Cloudflare-specific setup. The portable resource and action contract is in the [multi-resource manager guide](docs/integrations/MULTI_RESOURCE_MANAGER_GUIDE.md) and [S3 resource connection standard](docs/integrations/S3_RESOURCE_CONNECTION_GUIDE.md).
+This guide covers Cloudflare-specific setup. The portable resource and action contract is in the [multi-resource manager guide](docs/integrations/MULTI_RESOURCE_MANAGER_GUIDE.md) and [S3 resource connection standard](S3_RESOURCE_CONNECTION_GUIDE.md).
 
 ## Consumer request
 
