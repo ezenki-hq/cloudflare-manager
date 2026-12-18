@@ -169,7 +169,7 @@ describe("Cloudflare connection operation", () => {
     });
     const operation = createConnectionOperation(wire, makeCloudflare(), request);
     const confirmation = operation.confirm(selection);
-    await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+    for (let turn = 0; turn < 10 && !(wire.sendRPC as ReturnType<typeof vi.fn>).mock.calls.some(([call]) => call.request === "createConnection"); turn += 1) await Promise.resolve();
     expect(wire.sendRPC).toHaveBeenCalledWith(expect.objectContaining({ request: "createConnection" }));
     await vi.advanceTimersByTimeAsync(8_000 + 500);
     await expect(confirmation).resolves.toMatchObject({ kind: "unresolved", attemptReference: attemptId });
