@@ -1,6 +1,6 @@
 {
   "name": "Cloudflare Manager",
   "kind": "cloudflare",
-  "description": "Connect existing Cloudflare R2 buckets to S3 resources through Deploy Commander.",
+  "description": "Connect Cloudflare R2 buckets through S3 and request scoped Cloudflare API tokens.",
   "buildDirectory": "dist"
 }

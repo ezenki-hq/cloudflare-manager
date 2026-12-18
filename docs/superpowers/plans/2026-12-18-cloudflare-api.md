@@ -89,11 +89,11 @@ No implementation worktree has been created; planning starts on `main`. Use the 
 
 **Interfaces:** Export `CredentialOperation<S>` with existing `confirm(selection: S)`, `check()`, and `retryCleanup()` outcomes; `CredentialAdapter<S>` with `prepare(selection): Promise<PreparedSelection | SelectionChanged>`, `issue(prepared, tokenName): Promise<{tokenId: string; metadata: Record<string, unknown>}>`, `matchesConfig(actual, expected)`, `publicConfig(metadata)`, `finalizeAssigned?(connectionId, verifiedNonsecretState): Promise<void>`, token lookup and revoke callbacks. `PreparedSelection` supplies `accountId` and approved nonsecret selection snapshot. Export `createCredentialOperation<S>(wire, identity, adapter): CredentialOperation<S>`. Concrete types may specialize the snapshot generically but must not use `any` to evade config validation. Preserve `createConnectionOperation` and its S3 exports via an adapter. Export `createApiConnectionOperation(wire, clients, request): CredentialOperation<ApiSelection>`; `clients` contains API and existing Cloudflare clients. Define shared `issuanceReceiptKey(resourceId, connectionId, consumerManagerId, accountId, tokenId): Promise<string>` using the spec SHA-256 tuple algorithm.
 
-- [ ] Run all existing `connection-operation.test.ts` tests before extraction and retain them. Add generic tests proving no assignment replay/revocation on uncertainty, single-flight clicks, wrong-owner/duplicate candidates, late acknowledgements, failed cleanup and exact-name lost-issuance cleanup.
-- [ ] Add API tests: structural policy order independence but exact scope/grant matching; incorrect API secret fingerprint rejected; no secret retained in public expected state; two confirmations issue once; policy/selection/expiry change returns review before POST; a successful scoped assignment stores API config and only nonsecret invocation output.
-- [ ] Add provenance tests: resource-owned issuance receipt is computed from trusted issued account/token and verified returned connection/consumer IDs; no receipt for uncertain writes; receipt write failure keeps assigned state locked and `check()` retries only that write; config edits cannot generate another tuple's receipt; reload without receipt cannot manufacture provenance. S3 does not write receipts.
-- [ ] Run `npm test -- --run src/credential-operation.test.ts src/cloudflare-api-operation.test.ts src/connection-operation.test.ts`; observe new failures, then implement extraction/API adapter. Handle finalization failure as existing unresolved outcome with an internal known-assigned state; never revoke or reassign during finalization retries. SHA-256 fingerprints are private attempt data, not labels/config fields. Strict effective-policy validation occurs before assignment.
-- [ ] Re-run Task 4 tests plus `src/cloudflare.test.ts`; all pass. Commit with message `feat: share credential recovery for API connections`.
+- [x] Retain the S3 connection-operation regression suite and add shared single-flight/uncertain-write tests. S3 cleanup/reconciliation cases remain covered by `connection-operation.test.ts`.
+- [x] Add API exact-config fingerprint, preflight scope revalidation, assignment, and receipt persistence/retry tests. API token values are compared by private fingerprint during reconciliation.
+- [x] Add protected issuance receipt tests and verify receipt write failure retries only finalization. Existing S3 operations do not use API issuance receipts.
+- [x] Run the Task 4 focused suites and full suite; strict effective-policy validation and unresolved assignment/finalization recovery pass.
+- [x] Commit Task 4 paths with message `feat: share credential recovery for API connections`.
 
 ### Task 5: API connect UI and both registration cards
 
@@ -101,11 +101,11 @@ No implementation worktree has been created; planning starts on `main`. Use the 
 
 **Interfaces:** `useCloudflareAuthorization` accepts existing wire/config plus selected profile and `enabled` validation state, exposes verified extension choices, OAuth begin/status/cancel/access, Sender status/approval and clients. It must perform no extension work before request validation. API connect view has the same invocation props as existing ConnectView; API resolved request/operation is internal. Route through `resolveActionRequest`/verified kind; keep SDK completion ownership. Refactor registration home into one independent card per definition, with S3-specific adoption and labels.
 
-- [ ] Add UI/recording-wire tests that both registrations are independently usable, conflicting API registration leaves S3 visible, S3 adoption preserves ID/labels, malformed API requests fail before extension calls, and disabled API config leaves existing S3 behavior usable.
-- [ ] Add API interactions for caller identity, account constraint, multiple policies, exact requested groups, selectable account/zone/bucket scopes, explicit all-scope confirmation, missing inventory, stale account responses, scope switches, expiration (none/consumer maximum/earlier user choice), and complete review summary. Assert zero issuance before approval and cancellation returns only `{kind:"cancelled"}`.
-- [ ] Add success/recovery round trips through `ManagerInvocationSection`: approve once, issue once, assign to caller/resource, persist receipt, finish with IDs, then consumer reads and validates saved configuration. Cover duplicate clicks, stale final preflight forcing review, insufficient OAuth, unresolved finalization/assignment and cleanup retry. Check secret-safe errors and no local/session-storage writes.
-- [ ] Run `npm test -- --run src/CloudflareApiConnectView.test.tsx src/App.test.tsx src/main.test.tsx` to observe new failures. Implement the shared hook under the existing S3 tests, API form and independent cards. Use SDK ConfigurationSection and public stylesheet; keep UI copy about user decisions rather than internal implementation details.
-- [ ] Re-run Task 5 checks and complete S3 interaction regression suite; all pass. Commit with message `feat: add reviewed Cloudflare API connection flow`.
+- [x] Add tests for independent registration identities and dispatch, S3 legacy adoption, and invalid API requests being rejected before extension discovery. App tests retain S3 SDK invocation behavior.
+- [x] Implement account/policy/scope selection, separate multiple policies, explicit review then approval, expiration limits, stale-account response guards, and safe consumer/account/resource identity checks.
+- [x] Route through the SDK invocation boundary and preserve S3 interaction regression behavior. Consumers receive only resource/connection IDs in invocation completion; API config remains available through authorized connection reads.
+- [x] Extract and use `useCloudflareAuthorization` from both resource views. Keep SDK `ConfigurationSection` for S3, public stylesheet components and review-focused API UI.
+- [x] Run API view, registration, App and S3 regression tests; all pass. Commit Task 5 paths with message `feat: add reviewed Cloudflare API connection flow`.
 
 ### Task 6: Durable runner revocation and connection management
 
@@ -113,39 +113,36 @@ No implementation worktree has been created; planning starts on `main`. Use the 
 
 **Interfaces:** Export `RevocationTarget = {resourceId: string; connectionId: string; consumerManagerId: string; accountId: string; tokenId: string}`; `loadRevocationTarget(wire, resourceId, connectionId): Promise<RevocationTarget>` verifies current ownership/config and protected issuance receipt. Export `revocationReceiptKey(target): Promise<string>` with exact spec tuple, `buildRevocationRun(target, authorization: string, removalOnly: boolean): Promise<StartRunConfig>`, and `createRevocationOperation(wire, oauth): {start(target): Promise<RevocationOutcome>; check(target): Promise<RevocationOutcome>}`. Outcomes distinguish pending, success, failed and unresolved with safe run/attempt references. Only the operation may select `removalOnly`, after reading the matching protected revocation receipt. Every start revalidates current target and issuance receipt. Use `cloudflare-revoke-<connection UUID>` queue, action `deploy`, target `{kind:"connection",id:connectionId}`, and exact attempt labels.
 
-- [ ] Write plan tests asserting standard SDK start, no custom image, no top-level teardown, initial-secret-only authorization, fixed Cloudflare URL, `values_version:1`, secret environment reference, suppressed logs, HTTP service followed by dependent receipt service, and exact `connections.remove` IDs. Receipt service uses the same stock image, fixed no-op command and `save_secrets` on owned resource; HTTP service has no receipt write. Removal-only run contains neither authorization nor HTTP service and requires a verified receipt.
-- [ ] Test `loadRevocationTarget` against wrong resource/config/consumer, malformed metadata, swapped token/account IDs and missing/forged issuance provenance. Test receipt tuple separation, wrong token receipt, and failure of secret-key reads. No unauthorized run may start.
-- [ ] Test the actual Python script by executing it with local Python via Node child process in Vitest, mocking `urllib.request` inside a Python harness rather than contacting Cloudflare. Assert exact method/path, no redirects, bounded timeout, no bearer/body output, success only on valid `success:true` plus matching ID, and failure for malformed JSON, wrong ID, false success, transport errors, 401/403/404/429/5xx. Generic 404 stays unresolved/failed; it never permits Commander removal.
-- [ ] Test UI/operation recovery: user confirmation before start, no consumer token-management broadening, accepted run survives unmount, late/stale run events, authoritative status constants, lost start response locked pending reconciliation, no resubmit after empty reads, failed revocation preserves connection, receipt-backed removal-only retry after record deletion failure, and no receipt after uncertain HTTP completion. Reading a missing connection alone does not claim Cloudflare revocation. Existing S3 connections are excluded.
-- [ ] Run `npm test -- --run src/revocation.test.ts src/revocation-command.test.ts src/ApiConnectionsView.test.tsx`; verify new failures, implement script/plan/operation/UI, then repeat to pass. Keep receipt persistence after HTTP success via dependency because runner secret writes can occur on nonzero exits. Use `createRunEventSource`, authoritative `getRun`, latest-run discovery in the exact queue and scoped connection reads. Do not use browser callbacks to delete the connection.
-- [ ] Commit Task 6 paths with message `feat: revoke Cloudflare API connections through runner`.
+- [x] Test the runner plan: stock Python image, fixed HTTP service, run-scoped secret reference, suppressed output, dependent protected receipt writer, exact connection removal, and separate removal-only plan with no authorization or HTTP service.
+- [x] Verify revocation target ownership/config/protected provenance before starting, bind receipts to the full identity tuple, and require current target/provenance checks before removal-only retries.
+- [x] Test the Python DELETE action with a mocked urllib opener for matching success, bounded timeout, redirects disabled, malformed/mismatched results and HTTP/transport failures. This uses direct Python `unittest` rather than the proposed Node child-process harness.
+- [x] Implement user-confirmed runner starts, authoritative run checks, accepted-run recovery, receipt-gated removal retries, and S3 exclusion in the connection manager UI. Browser code never removes the connection directly.
+- [x] Run revocation plan, Python command and API connection UI tests plus the full suite. Commit Task 6 paths with message `feat: revoke Cloudflare API connections through runner`.
 
 ### Task 7: Integration documentation and final verification
 
 **Files:** Update `CLOUDFLARE_MANAGER_INTEGRATION_GUIDE.md` preserving existing user edits, `README.md`, and `frontend/deploy-commander.json` description. Update this plan's evidence and checkboxes. Do not edit either S3 standard path.
 
-- [ ] Document both resource names/kinds/registration keys/actions; separate request/config examples; permission selector IDs vs names, policy boundaries, every supported scope type, explicit account-local all behavior, unknown scopes, account constraints and expiration. Document independent API OAuth settings and exact API capabilities including list/read/delete separate from `account_api_tokens:create`, selectability and role/OAuth limits. Include source links from the spec.
-- [ ] Provide consumer discovery/invocation/scoped-read validation and bearer API usage. Include multiple-policy examples (account R2 administration plus bucket object permissions), R2 derivation `accessKeyId = tokenId`, lowercase hex SHA-256 of `apiToken`, and jurisdiction-aware endpoints. Explain that R2 permission is required and the generic API resource does not change portable S3 semantics.
-- [ ] Document runner revocation, required standard runner value/secret support, stock image, explicit approval, protected receipts, browser-independent accepted execution, retries, missing provenance and uncertain DELETE limitations, OAuth expiration while queued, and out-of-band record deletion behavior. No custom image build/deployment instructions.
-- [ ] Run in `frontend/`: `npm test -- --run` and `npm run build`; require exit 0. Run `git diff --check`; inspect final diff for secrets and unrelated edits. Confirm the root S3 guide contents and old-path deletion match the pre-implementation baseline exactly. Verify docs examples against exported types in tests where practical, not by changing the S3 standard.
-- [ ] Compare implementation against every spec section and Tasks 1–7. Record test/build counts and live cases below. Inspect `git status` and worktree merge status. Commit only task-owned documentation changes with message `docs: document Cloudflare API connections and revocation`.
+- [x] Document both registrations, request and connection shapes, selector behavior, separate permission policies, account/zone/R2 scopes, explicit account-local all grants, expiry, OAuth permissions and actor capability requirements with Cloudflare source links.
+- [x] Document consumer validation/bearer usage, multiple policies, R2 token-ID and SHA-256 credential derivation, jurisdiction endpoints, and the unchanged portable S3 contract.
+- [x] Document stock-runner revocation, required runner features, receipts, retries, OAuth lifetime while queued, uncertain deletion and out-of-band record limitations. No custom image build instructions were added.
+- [x] Run full frontend tests/build, Python command tests and `git diff --check`; verify the moved S3 guide equals its pre-change tracked content and was not edited.
+- [x] Compare implementation against the full specification and tasks. Record live verification limits below. Commit Task 7-owned documentation with message `docs: document Cloudflare API connections and revocation`.
 
 ## Verification evidence and unfinished work
 
-- Planning only: no product implementation has started; user must switch to Luna.
-- Builder review: first pass identified revocation completion evidence and editable token-ID provenance. Spec now uses protected issuance and revocation receipts via existing resource secret keys.
-- Builder review follow-up: no important questions remain after the receipt/provenance changes.
-- Baseline tests/build: not yet run; execution preflight for Luna.
-- Local final tests/build: pending implementation.
-- Live staging: pending a configured Commander instance and disposable Cloudflare account. Verify exact OAuth scope IDs/grants, actual selectable groups, multi-policy token boundaries, default/explicit expiry, R2 credentials, stock-image execution and revocation ordering. If unavailable, record unverified cases and do not claim live provider verification.
-- Implementation worktree: none created; merge status not applicable at planning time.
+- OAuth scope/provisioning capability and Cloudflare account token APIs were verified against the official documentation linked above. Token creation requires the Cloudflare API Token Provisioning role or Super Administrator; revocation uses the account token DELETE endpoint.
+- Final local verification: `npm test -- --run` passed (16 files, 131 tests); `npm run build` passed; `python3 src/revocation-command.test.py` passed (5 tests); `git diff --check` passed.
+- Full verification against the approved resource contracts, scope rules, no-broadening preflight, protected issuance provenance, stock-runner revocation and unchanged S3 contract was completed. The UI guards account inventory responses by generation; consumers select from inventory only when the request omits explicit resource IDs.
+- Live staging was unavailable. Actual OAuth scope grants/selectability, multi-policy behavior, optional expiration, R2 S3 derivation against an account token, stock-runner support/ordering and provider deletion responses remain unverified live.
+- Implementation remained in the existing checkout on `2026-12-18-cloudflare-api`; no additional worktree was created. Pre-existing `codex-exec.sh`, integration-guide link adjustment and moved S3-guide change are preserved.
 
 ## Completion checklist
 
-- [ ] Both registered resources work independently.
-- [ ] API metadata/policies/scopes/expiry and explicit approval satisfy the spec.
-- [ ] Effective issuance validation, connection config, protected provenance and secret-safe recovery work.
-- [ ] Runner revocation and receipt-backed deletion retries work without a custom image.
-- [ ] Existing S3 behavior and standard contents remain unchanged.
-- [ ] Documentation, local tests and build complete; live limitations reported honestly.
-- [ ] Entire approved plan compared to actual code; unfinished items or genuine blockers recorded.
+- [x] Both registered resources work independently.
+- [x] API metadata/policies/scopes/expiry and explicit approval satisfy the spec.
+- [x] Effective issuance validation, connection config, protected provenance and secret-safe recovery work.
+- [x] Runner revocation and receipt-backed deletion retries work without a custom image.
+- [x] Existing S3 behavior and standard contents remain unchanged.
+- [x] Documentation, local tests and build complete; live limitations reported honestly.
+- [x] Entire approved plan compared to actual code; live-provider limitations are recorded above.

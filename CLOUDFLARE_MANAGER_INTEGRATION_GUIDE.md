@@ -113,3 +113,117 @@ Use a configured staging Commander and disposable Cloudflare account. Do not run
 8. Cancel before confirmation and verify no token is created or connection assigned.
 
 Record any unavailable extension, account, jurisdiction, permission, or test resource as an unverified live case. Unit and recording-wire tests do not prove Cloudflare's effective scopes or real API behavior.
+
+## Cloudflare API resource
+
+The **Cloudflare API** resource is an external `cloudflare-api` resource registered with key `cloudflare-api` and action `connect`. It does not replace or alter the `s3` resource. Requests use the same resource-ID envelope, but API requests have a separate strict metadata schema:
+
+```ts
+await wire.startInterface({
+  manager: cloudflareManagerId,
+  metadata: {
+    action: "connect",
+    resource: cloudflareApiResource.id,
+    metadata: {
+      accountId: "0123456789abcdef0123456789abcdef", // optional account constraint
+      policies: [
+        {
+          permissionGroups: [{ id: "<cloudflare-permission-group-id>" }],
+          scope: { type: "account" },
+        },
+        {
+          permissionGroups: [{ name: "Workers R2 Storage Bucket Item Read" }],
+          scope: { type: "r2-bucket", buckets: [{ name: "media", jurisdiction: "eu" }] },
+        },
+      ],
+      expiresAt: "2027-06-01T00:00:00Z", // optional maximum; omit for no consumer-set maximum
+    },
+  },
+});
+```
+
+Each policy has one or more exact permission-group selectors by Cloudflare ID or exact name and a separate scope. Selectors must resolve uniquely, be selectable for the authenticated account, and support the selected scope family. Multiple policies are retained as separate Cloudflare policies; the manager does not combine their permission groups or scopes into a broader cross-product.
+
+Supported scopes are:
+
+| Request scope | What the user selects | Resulting grant |
+| --- | --- | --- |
+| `{ type: "account" }` | No child resource | This Cloudflare account |
+| `{ type: "zone", ids: ["<zone-id>"] }` | Each requested zone must still belong to the selected account | The exact zone IDs |
+| `{ type: "zone" }` | One or more discovered zones | Only the selected zone IDs |
+| `{ type: "zone", all: true }` | Explicit approval of all zones in the chosen account | Account-local all-zones grant |
+| `{ type: "r2-bucket", buckets: [{ name, jurisdiction }] }` | Each requested bucket is rediscovered in its jurisdiction | Exact bucket identities |
+| `{ type: "r2-bucket" }` | One or more discovered buckets across supported jurisdictions | Only selected buckets |
+| `{ type: "r2-bucket", all: true }` | Explicit approval of all R2 buckets in the chosen account | Account-local all-buckets grant |
+
+Only the account, zone, and R2 bucket scope adapters are supported. Other resource families are rejected until the manager can validate their permission grammar, account ownership, and inventory. An explicit `all: true` never means every account accessible to the authorizer. Do not pass arbitrary Cloudflare resource keys or a user scope.
+
+`expiresAt` is a future UTC timestamp and acts as the consumer's maximum expiration. The review form defaults to the requested maximum when one is supplied and otherwise to **No scheduled expiration**. A user can select an earlier timestamp. The final preflight checks the timestamp again before creation. Cloudflare's account token API supports optional `expires_on`; omitting it requests no scheduled expiration.
+
+### API OAuth profile and Cloudflare permission handling
+
+Configure `VITE_CLOUDFLARE_OAUTH_API_SCOPES` independently from the two S3 OAuth profiles. The API profile must include the exact catalog IDs `account_api_tokens:create` and `account_api_tokens:write`: the former enables OAuth token provisioning, while account token write permissions are required to create/list/reconcile and delete account-owned tokens. The manager checks the authenticated OAuth scope catalog and the granted scope response before enabling issuance. Confirm IDs in Cloudflare's [OAuth scope catalog](https://developers.cloudflare.com/api/iam/oauth-scopes/methods/list/).
+
+The authenticated actor also needs Cloudflare's **API Token Provisioning** role or Super Administrator authority to create account-owned tokens. Cloudflare constrains the token permissions to the actor's account permissions and the OAuth grant. Permission-group inventory is discovered from `GET /accounts/{account_id}/tokens/permission_groups`; `is_selectable` and each group's compatible scopes are checked before creation. Cloudflare remains authoritative and can still reject a token. The manager then stops and shows a safe error; it never retries with broader policies. Listing groups/details accepts Account API Tokens Read or Write, and deletion requires Account API Tokens Write. See Cloudflare's [token provisioning guide](https://developers.cloudflare.com/fundamentals/api/how-to/create-via-api/), [account token permission-group endpoint](https://developers.cloudflare.com/api/accounts/tokens/permission-groups/methods/list/), and [account token deletion endpoint](https://developers.cloudflare.com/api/accounts/tokens/methods/delete/).
+
+The manager uses the existing OAuth and HTTP Sender extensions. HTTP Sender approval remains limited to `api.cloudflare.com`. Discovery failures, incomplete pagination, inaccessible requested scopes, stale inventories, nonselectable groups, mismatched returned policies, and mismatched expiration all block issuance.
+
+### Cloudflare API connection configuration and consumer use
+
+After user approval, a consumer's authorized connection read returns a versioned configuration of this shape:
+
+```ts
+interface CloudflareApiConnection {
+  version: 1;
+  apiToken: string; // secret; only read through the consumer's authorized connection
+  tokenId: string;
+  accountId: string;
+  policies: Array<{
+    effect: "allow";
+    permission_groups: Array<{ id: string; name: string }>;
+    resources: Record<string, "*" | Record<string, "*">>;
+  }>;
+  authorizedResources: Array<
+    | { type: "account"; accountId: string }
+    | { type: "zone"; accountId: string; zoneId: string }
+    | { type: "r2-bucket"; accountId: string; name: string; jurisdiction: "default" | "eu" | "us" | "fedramp" }
+    | { type: "all-zones" | "all-r2-buckets"; accountId: string }
+  >;
+  expiresAt: string | null;
+  notBefore?: string;
+}
+```
+
+Validate the result against the requested resource and consumer before using it. Do not put `apiToken` into logs, invocation completion, browser storage, service labels, or ordinary metadata. For ordinary Cloudflare APIs, use the token as a bearer token and only call endpoints covered by the returned policy list:
+
+```ts
+const saved = await caller.getConnection(result.connectionId);
+if (saved.connection.manager !== await caller.getManager() ||
+    saved.connection.resource !== cloudflareApiResource.id ||
+    saved.connection.id !== result.connectionId) throw new Error("Unexpected connection");
+const credential = parseCloudflareApiConnection(saved.config.metadata);
+const response = await fetch("https://api.cloudflare.com/client/v4/accounts/...", {
+  headers: { Authorization: `Bearer ${credential.apiToken}` },
+});
+```
+
+When the granted policy includes the R2 bucket object permission, the account API token also contains enough information to derive R2 S3 credentials. Cloudflare documents the Access Key ID as the account token `id` and the Secret Access Key as the lowercase hexadecimal SHA-256 digest of the one-time token `value`:
+
+```ts
+const accessKeyId = credential.tokenId;
+const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(credential.apiToken));
+const secretAccessKey = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+const endpoint = `https://${credential.accountId}${jurisdiction === "default" ? "" : `.${jurisdiction}`}.r2.cloudflarestorage.com`;
+```
+
+Use only bucket scopes that the approved policy authorizes. The generic API resource does not change the portable [S3 resource connection standard](S3_RESOURCE_CONNECTION_GUIDE.md); an S3 consumer should continue requesting and validating the `s3` connection instead. See Cloudflare's [R2 token documentation](https://developers.cloudflare.com/r2/api/tokens/) for the credential derivation and jurisdiction endpoint behavior.
+
+### API connection revocation
+
+The standalone manager's **Manage API connections** view lists only verified `cloudflare-api` connections. It excludes S3 connections. Before each revocation, it verifies manager ownership, resource kind, connection owner, parsed token/account IDs, and a protected resource-owned issuance receipt. Editable connection metadata cannot create that receipt.
+
+After explicit user confirmation, the manager starts a normal `deploy` run on the connection-scoped `cloudflare-revoke-<connection-id>` queue. The plan uses the existing runner and stock `python:3.14-alpine` image. A one-time runner service makes a fixed HTTPS `DELETE /accounts/{account_id}/tokens/{token_id}` request to `api.cloudflare.com`, with redirects disabled, a bounded timeout, and output suppressed. The OAuth access token is supplied only as an initial run secret; it is not copied to a manager, resource, or connection secret. The script reports success only for Cloudflare's successful response with the expected token ID.
+
+A second runner service depends on successful HTTP revocation and writes a protected revocation receipt to the manager-owned API resource. The runner removes the exact Commander connection only after that service succeeds. If token deletion is successful but receipt persistence or connection removal fails, the manager can start a removal-only run after verifying the matching receipt; that run contains no authorization secret and performs no HTTP request. A failed or ambiguous DELETE without a receipt stays unresolved and never triggers connection removal. A missing connection record by itself is not proof that the Cloudflare token was revoked. If an operator deletes a record out of band or provenance is missing, resolve Cloudflare token state manually.
+
+The OAuth grant must remain valid while a queued runner executes. The standard runner must support `values_version: 1`, run-scoped initial secrets, config maps, service dependencies, `save_secrets` to an owned resource, target connection runs, and `connections.remove`. No custom image is built or published.
