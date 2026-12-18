@@ -78,7 +78,7 @@ describe("SDK invocation boundary", () => {
     render(<App wire={wire} config={config} />);
     fireEvent.click(await screen.findByRole("button", { name: "Register Cloudflare R2 S3" }));
     fireEvent.click(await screen.findByRole("button", { name: "Check registration" }));
-    expect(await screen.findByRole("heading", { name: "Cloudflare R2 S3" })).toBeTruthy();
+    expect(await screen.findAllByRole("heading", { name: "Cloudflare R2 S3" })).toHaveLength(2);
     expect(calls.filter((request) => request === "createResource")).toHaveLength(1);
   });
 

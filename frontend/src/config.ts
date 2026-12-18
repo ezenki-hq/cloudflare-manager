@@ -17,6 +17,8 @@ export interface ManagerEnvironment {
   VITE_COMMANDER_SENDER_MANAGER_ID?: string;
 }
 
+export const API_REQUIRED_OAUTH_SCOPES = ["account_api_tokens:create", "account_api_tokens:write"] as const;
+
 function scopes(value: string | undefined): readonly string[] | null {
   if (typeof value !== "string") return null;
   const values = value.trim().split(/\s+/).filter(Boolean);
@@ -49,8 +51,8 @@ export function readManagerConfig(env: ManagerEnvironment): ManagerConfig {
     oauth: !clientId || !httpsUrl(returnUrl) || !readOnly || !readWrite
       ? { kind: "missing", message: "Configure the Cloudflare OAuth client ID, HTTPS return URL, and both verified scope profiles to authorize R2 connections." }
       : { kind: "configured", settings: { clientId, returnUrl, scopes: { "read-only": readOnly, "read-write": readWrite } } },
-    apiOAuth: !clientId || !httpsUrl(returnUrl) || !apiScopes
-      ? { kind: "missing", message: "Configure the Cloudflare OAuth client ID, HTTPS return URL, and verified API scope profile to authorize Cloudflare API connections." }
+    apiOAuth: !clientId || !httpsUrl(returnUrl) || !apiScopes || API_REQUIRED_OAUTH_SCOPES.some((scope) => !apiScopes.includes(scope))
+      ? { kind: "missing", message: "Configure the Cloudflare OAuth client ID, HTTPS return URL, and verified API scope profile with account_api_tokens:create and account_api_tokens:write." }
       : { kind: "configured", settings: { clientId, returnUrl, scopes: apiScopes } },
   };
   const oauthManagerId = optionalId(env.VITE_COMMANDER_OAUTH_MANAGER_ID);

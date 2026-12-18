@@ -4,7 +4,9 @@ import type { ConnectionResult } from "./contracts";
 import type { ManagerConfig } from "./config";
 import { ManagerInvocationSection } from "@ezenki/deploy-commander-manager-sdk-react";
 import { ConnectView } from "./ConnectView";
-import { inspectRegistration, registerResource, RegistrationUnresolvedError, registrations, type RegistrationState } from "./registrations";
+import { CloudflareApiConnectView } from "./CloudflareApiConnectView";
+import { ApiConnectionsView } from "./ApiConnectionsView";
+import { inspectRegistration, registerResource, RegistrationUnresolvedError, registrations, resolveActionRequest, type RegistrationState } from "./registrations";
 
 const invocationDefinition = {
   parseMetadata: (value: unknown) => value,
@@ -16,12 +18,10 @@ const invocationDefinition = {
   },
 };
 
-function RegistrationHome({ wire }: { wire: Wire }): ReactNode {
+function RegistrationCard({ wire, definition }: { wire: Wire; definition: typeof registrations[number] }): ReactNode {
   const [state, setState] = useState<RegistrationState | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const definition = registrations[0];
-
   async function refresh() {
     setLoading(true);
     setError(null);
@@ -54,11 +54,11 @@ function RegistrationHome({ wire }: { wire: Wire }): ReactNode {
   }
 
   return (
-    <main className="dcmsdk-installer-shell">
+    <div className="dcmsdk-installer-content">
       <div className="dcmsdk-installer-content">
         <p className="dcmsdk-installer-eyebrow">Deploy Commander · Cloudflare</p>
-        <h1 className="dcmsdk-installer-title">Cloudflare Manager</h1>
-        <p>Register this manager’s existing Cloudflare R2 bucket connection resource. Buckets are selected when a consuming manager requests a connection.</p>
+        <h2>{definition.name}</h2>
+        <p>Register the external Cloudflare resources that consuming managers can connect to.</p>
         {error && <p role="alert" className="dcmsdk-alert">{error}</p>}
         {loading && <p role="status">Checking resource registration…</p>}
         {state?.kind === "registered" && (
@@ -66,21 +66,21 @@ function RegistrationHome({ wire }: { wire: Wire }): ReactNode {
             <h2>{state.resource.resource.name}</h2>
             <p>Resource ID: <code>{state.resource.resource.id}</code></p>
             <p>Kind: <code>{state.resource.resource.type}</code></p>
-            <p>CDN support: <code>{state.resource.resource.labels?.cdn === "supported" ? "supported" : "not registered"}</code></p>
+            {definition.kind === "s3" && <p>CDN support: <code>{state.resource.resource.labels?.cdn === "supported" ? "supported" : "not registered"}</code></p>}
             <button className="dcmsdk-button dcmsdk-button-secondary" type="button" disabled={loading} onClick={() => void refresh()}>Check registration</button>
           </section>
         )}
         {state?.kind === "missing" && (
           <section>
             <h2>Resource not registered</h2>
-            <p>The manager needs one external <code>s3</code> resource before consumers can request connections.</p>
-            <button className="dcmsdk-button dcmsdk-button-primary" type="button" disabled={loading} onClick={() => void setup("create")}>Register Cloudflare R2 S3</button>
+            <p>The manager needs one external <code>{definition.kind}</code> resource before consumers can request connections.</p>
+            <button className="dcmsdk-button dcmsdk-button-primary" type="button" disabled={loading} onClick={() => void setup("create")}>Register {definition.name}</button>
           </section>
         )}
         {state?.kind === "legacy" && (
           <section>
             <h2>Existing Cloudflare resource found</h2>
-            <p>Adoption keeps the resource ID and adds the <code>cdn: supported</code> label and the <code>connect</code> action. Confirm that consumers are ready for the new request contract.</p>
+            <p>Adoption keeps the resource ID and adds the supported <code>connect</code> action. Confirm that consumers are ready for the new request contract.</p>
             <button className="dcmsdk-button dcmsdk-button-primary" type="button" disabled={loading} onClick={() => void setup("adopt")}>Adopt existing resource</button>
           </section>
         )}
@@ -88,8 +88,33 @@ function RegistrationHome({ wire }: { wire: Wire }): ReactNode {
         {state?.kind === "unresolved" && <section aria-label="Unresolved resource registration"><h2>Registration outcome unresolved</h2><p role="alert">A registration change may have completed. Check registration before taking another action.</p><button className="dcmsdk-button dcmsdk-button-secondary" type="button" disabled={loading} onClick={() => void refresh()}>Check registration</button></section>}
         {!state && !loading && <button className="dcmsdk-button dcmsdk-button-secondary" type="button" onClick={() => void refresh()}>Check registration</button>}
       </div>
-    </main>
+    </div>
   );
+}
+
+function RegistrationHome({ wire, config }: { wire: Wire; config: ManagerConfig }): ReactNode {
+  const [managing, setManaging] = useState(false);
+  return <main className="dcmsdk-installer-shell"><header className="dcmsdk-installer-content"><p className="dcmsdk-installer-eyebrow">Deploy Commander · Cloudflare</p><h1 className="dcmsdk-installer-title">Cloudflare Manager</h1></header><div>
+    {registrations.map((definition) => <RegistrationCard key={definition.key} wire={wire} definition={definition} />)}
+    <div className="dcmsdk-installer-content"><button className="dcmsdk-button dcmsdk-button-secondary" type="button" onClick={() => setManaging((value) => !value)}>{managing ? "Hide API connections" : "Manage API connections"}</button></div>
+    {managing && <ApiConnectionsView wire={wire} config={config} />}
+  </div></main>;
+}
+
+function RequestRouter(props: { wire: Wire; request: unknown; callingManagerId: string; config: ManagerConfig; complete(result: ConnectionResult): void; fail(error: { message: string; status?: number; details?: unknown }): void }): ReactNode {
+  const [kind, setKind] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    void resolveActionRequest(props.wire, props.request).then((action) => {
+      if (action.callingManagerId !== props.callingManagerId) throw new Error("Caller changed");
+      if (active) setKind(action.registration.kind);
+    }).catch(() => { if (active) { setKind("invalid"); props.fail({ message: "The connection request is invalid or the resource is unavailable.", status: 400 }); } });
+    return () => { active = false; };
+  }, [props.wire, props.request, props.callingManagerId]);
+  if (!kind) return <main className="dcmsdk-installer-shell"><div className="dcmsdk-installer-content"><p role="status">Verifying the requested Cloudflare resource…</p></div></main>;
+  if (kind === "s3") return <ConnectView {...props} />;
+  if (kind === "cloudflare-api") return <CloudflareApiConnectView {...props} />;
+  return <main className="dcmsdk-installer-shell"><div className="dcmsdk-installer-content"><p role="alert">This resource kind is not supported.</p></div></main>;
 }
 
 export function App({ wire, config }: { wire: Wire; config: ManagerConfig }): ReactNode {
@@ -97,9 +122,9 @@ export function App({ wire, config }: { wire: Wire; config: ManagerConfig }): Re
     <ManagerInvocationSection<unknown, ConnectionResult>
       wire={wire}
       definition={invocationDefinition}
-      standalone={() => <RegistrationHome wire={wire} />}
+      standalone={() => <RegistrationHome wire={wire} config={config} />}
       called={({ metadata, callingManagerId, complete, fail }) => (
-        <ConnectView
+        <RequestRouter
           wire={wire}
           request={metadata}
           callingManagerId={callingManagerId}

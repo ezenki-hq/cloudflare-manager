@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Wire } from "@ezenki/deploy-commander-installer-interface";
 import { ConfigurationSection } from "@ezenki/deploy-commander-manager-sdk-react";
 import type { ConnectionResult } from "./contracts";
 import { createCloudflare, type CloudflareAccount, type Jurisdiction, type R2Bucket } from "./cloudflare";
 import { createOAuth, type OAuthStatus } from "./oauth";
 import type { ManagerConfig } from "./config";
-import { createSender, discoverExtensions, resolveExtension, type Sender } from "./extensions";
 import { createConnectionOperation, type OperationOutcome } from "./connection-operation";
 import { resolveRequest, type ResolvedConnectRequest } from "./registrations";
+import { useCloudflareAuthorization } from "./useCloudflareAuthorization";
 
 interface ConnectViewProps {
   wire: Wire;
@@ -24,7 +24,6 @@ interface FormData {
   cdnDomain: string;
 }
 
-type ExtensionLoad = "loading" | "ready" | "failed";
 type SenderApproval = "checking" | "missing" | "pending" | "approved" | "denied" | "failed";
 type BucketInventory = {
   status: "loading" | "loaded" | "unavailable";
@@ -55,16 +54,6 @@ function sameBucket(bucket: R2Bucket, key: string): boolean {
   return bucketKey(bucket) === key;
 }
 
-function extensionSelection(
-  selected: string,
-  preferred: string | undefined,
-  rows: readonly { manager_id: string }[],
-): string {
-  if (selected && rows.some((row) => row.manager_id === selected)) return selected;
-  if (preferred && rows.some((row) => row.manager_id === preferred)) return preferred;
-  return !preferred && rows.length === 1 ? rows[0].manager_id : "";
-}
-
 function oauthStatusKind(status: OAuthStatus | "checking" | "failed"): string {
   return typeof status === "string" ? status : status.kind;
 }
@@ -72,14 +61,6 @@ function oauthStatusKind(status: OAuthStatus | "checking" | "failed"): string {
 export function ConnectView({ wire, request, callingManagerId, config, complete, fail }: ConnectViewProps): ReactNode {
   const [resolved, setResolved] = useState<ResolvedConnectRequest | null>(null);
   const [validation, setValidation] = useState<"checking" | "ready" | "failed">("checking");
-  const [oauthExtensions, setOauthExtensions] = useState<readonly { manager_id: string; kind: string; url: string; metadata: unknown }[]>([]);
-  const [senderExtensions, setSenderExtensions] = useState<readonly { manager_id: string; kind: string; url: string; metadata: unknown }[]>([]);
-  const [extensionLoad, setExtensionLoad] = useState<ExtensionLoad>("loading");
-  const [extensionError, setExtensionError] = useState<string | null>(null);
-  const [oauthSelection, setOauthSelection] = useState("");
-  const [senderSelection, setSenderSelection] = useState("");
-  const [oauthValidated, setOauthValidated] = useState(false);
-  const [senderValidated, setSenderValidated] = useState(false);
   const [oauthStatus, setOauthStatus] = useState<OAuthStatus | "checking" | "failed">("checking");
   const [oauthAttemptId, setOauthAttemptId] = useState<string | null>(null);
   const [senderApproval, setSenderApproval] = useState<SenderApproval>("checking");
@@ -102,21 +83,20 @@ export function ConnectView({ wire, request, callingManagerId, config, complete,
   const didFailValidation = useRef(false);
   const completed = useRef(false);
   const validationGeneration = useRef(0);
-  const extensionGeneration = useRef(0);
   const authGeneration = useRef(0);
-  const senderGeneration = useRef(0);
   const bucketGeneration = useRef(0);
   const accountsGeneration = useRef(0);
   const domainGeneration = useRef(0);
   const formRef = useRef(form);
   formRef.current = form;
 
-  const selectedOauthId = extensionSelection(oauthSelection, config.oauthManagerId, oauthExtensions);
-  const selectedSenderId = extensionSelection(senderSelection, config.senderManagerId, senderExtensions);
-  const oauth = useMemo(() => config.oauth.kind === "configured" && selectedOauthId && oauthValidated
-    ? createOAuth(wire, selectedOauthId, config.oauth.settings, resolved?.options.access ?? "read-only")
-    : null, [wire, config.oauth, selectedOauthId, oauthValidated, resolved?.options.access]);
-  const sender: Sender | null = useMemo(() => selectedSenderId && senderValidated ? createSender(wire, selectedSenderId) : null, [wire, selectedSenderId, senderValidated]);
+  const makeOAuth = useCallback((id: string) => config.oauth.kind === "configured" ? createOAuth(wire, id, config.oauth.settings, resolved?.options.access ?? "read-only") : null, [wire, config.oauth, resolved?.options.access]);
+  const authorization = useCloudflareAuthorization({ wire, enabled: validation === "ready", preferredOauthId: config.oauthManagerId, preferredSenderId: config.senderManagerId, createOAuth: makeOAuth });
+  const { extensionLoad, extensionError, oauthExtensions, senderExtensions } = authorization;
+  const selectedOauthId = authorization.oauthId;
+  const selectedSenderId = authorization.senderId;
+  const oauth = authorization.oauth;
+  const sender = authorization.sender;
   const cloudflare = useMemo(() => oauth && sender ? createCloudflare(sender, () => oauth.accessToken()) : null, [oauth, sender]);
   const operation = useMemo(() => resolved && cloudflare ? createConnectionOperation(wire, cloudflare, resolved) : null, [wire, resolved, cloudflare]);
   const selectedAccount = accounts.find((account) => account.id === form.accountId);
@@ -141,7 +121,6 @@ export function ConnectView({ wire, request, callingManagerId, config, complete,
         if (!active || generation !== validationGeneration.current) return;
         setResolved(next);
         setValidation("ready");
-        await loadExtensions();
       } catch {
         if (!active || generation !== validationGeneration.current || didFailValidation.current) return;
         didFailValidation.current = true;
@@ -152,63 +131,18 @@ export function ConnectView({ wire, request, callingManagerId, config, complete,
     return () => { active = false; };
   }, [wire, request, callingManagerId]);
 
-  async function loadExtensions() {
-    const generation = ++extensionGeneration.current;
-    setExtensionLoad("loading");
-    setExtensionError(null);
-    const [oauthResult, senderResult] = await Promise.allSettled([
-      discoverExtensions(wire, "oauth"), discoverExtensions(wire, "sender"),
-    ]);
-    if (generation !== extensionGeneration.current) return;
-    if (oauthResult.status === "fulfilled") setOauthExtensions(oauthResult.value);
-    if (senderResult.status === "fulfilled") setSenderExtensions(senderResult.value);
-    if (oauthResult.status === "rejected" || senderResult.status === "rejected") {
-      setExtensionLoad("failed");
-      setExtensionError("Commander could not discover all required extensions. Check manager extension access and retry.");
-    } else {
-      setExtensionLoad("ready");
-    }
-  }
-
-  useEffect(() => {
-    const generation = ++authGeneration.current;
-    setOauthValidated(false);
-    if (!selectedOauthId || extensionLoad !== "ready") return;
-    let active = true;
-    void resolveExtension(wire, "oauth", selectedOauthId).then(() => {
-      if (active && generation === authGeneration.current) setOauthValidated(true);
-    }).catch(() => {
-      if (active && generation === authGeneration.current) setExtensionError("The selected OAuth manager is unavailable or has the wrong extension kind.");
-    });
-    return () => { active = false; };
-  }, [wire, selectedOauthId, extensionLoad]);
-
-  useEffect(() => {
-    const generation = ++senderGeneration.current;
-    setSenderValidated(false);
-    if (!selectedSenderId || extensionLoad !== "ready") return;
-    let active = true;
-    void resolveExtension(wire, "sender", selectedSenderId).then(() => {
-      if (active && generation === senderGeneration.current) setSenderValidated(true);
-    }).catch(() => {
-      if (active && generation === senderGeneration.current) setExtensionError("The selected HTTP Sender is unavailable or has the wrong extension kind.");
-    });
-    return () => { active = false; };
-  }, [wire, selectedSenderId, extensionLoad]);
-
   useEffect(() => {
     if (!oauth || extensionLoad !== "ready") {
       setOauthStatus({ kind: "missing" });
       return;
     }
-    const generation = ++authGeneration.current;
     let active = true;
     setOauthStatus("checking");
     setOauthAttemptId(null);
     void oauth.status().then((status) => {
-      if (active && generation === authGeneration.current) setOauthStatus(status);
+      if (active) setOauthStatus(status);
     }).catch(() => {
-      if (active && generation === authGeneration.current) setOauthStatus("failed");
+      if (active) setOauthStatus("failed");
     });
     return () => { active = false; };
   }, [oauth, extensionLoad, config.oauth.kind]);
@@ -218,14 +152,13 @@ export function ConnectView({ wire, request, callingManagerId, config, complete,
       setSenderApproval("checking");
       return;
     }
-    const generation = ++senderGeneration.current;
     let active = true;
     setSenderApproval("checking");
     setSenderError(null);
     void sender.approval().then((status) => {
-      if (active && generation === senderGeneration.current) setSenderApproval(status);
+      if (active) setSenderApproval(status);
     }).catch(() => {
-      if (active && generation === senderGeneration.current) {
+      if (active) {
         setSenderApproval("failed");
         setSenderError("HTTP Sender approval status could not be checked.");
       }
@@ -474,12 +407,12 @@ export function ConnectView({ wire, request, callingManagerId, config, complete,
 
         {extensionLoad === "loading" && <p role="status">Discovering OAuth and HTTP Sender extensions…</p>}
         {extensionError && <p role="alert" className="dcmsdk-error-text">{extensionError}</p>}
-        {extensionLoad === "failed" && <button className="dcmsdk-button dcmsdk-button-secondary" type="button" onClick={() => void loadExtensions()}>Retry extension discovery</button>}
+        {extensionLoad === "failed" && <button className="dcmsdk-button dcmsdk-button-secondary" type="button" onClick={authorization.retryDiscovery}>Retry extension discovery</button>}
         {extensionLoad === "ready" && (
           <section className="dcmsdk-section" aria-label="Cloudflare extensions">
             <h2 className="dcmsdk-section-title">Commander extensions</h2>
             {oauthExtensions.length === 0 && <p role="alert">No Cloudflare OAuth extension is available to this manager.</p>}
-            {(oauthExtensions.length > 1 || (oauthExtensions.length === 1 && !oauthId)) && <label className="dcmsdk-field"><span className="dcmsdk-label">OAuth extension</span><select className="dcmsdk-input" value={oauthId} disabled={operationLocked} onChange={(event) => { setOauthSelection(event.currentTarget.value); setOauthAttemptId(null); }}><option value="">Select an OAuth extension</option>{oauthExtensions.map((row) => <option key={row.manager_id} value={row.manager_id}>{row.manager_id}</option>)}</select></label>}
+            {(oauthExtensions.length > 1 || (oauthExtensions.length === 1 && !oauthId)) && <label className="dcmsdk-field"><span className="dcmsdk-label">OAuth extension</span><select className="dcmsdk-input" value={oauthId} disabled={operationLocked} onChange={(event) => { authorization.setOauthId(event.currentTarget.value); setOauthAttemptId(null); }}><option value="">Select an OAuth extension</option>{oauthExtensions.map((row) => <option key={row.manager_id} value={row.manager_id}>{row.manager_id}</option>)}</select></label>}
             {config.oauth.kind === "missing" && <p role="alert" className="dcmsdk-error-text">{config.oauth.message}</p>}
             {config.oauth.kind === "configured" && oauthExtensions.length > 0 && !oauthId && <p role="status">Select a Cloudflare OAuth extension.</p>}
             {oauth && <div>
@@ -499,7 +432,7 @@ export function ConnectView({ wire, request, callingManagerId, config, complete,
             </div>}
 
             {senderExtensions.length === 0 && <p role="alert">No HTTP Sender extension is available to this manager.</p>}
-            {(senderExtensions.length > 1 || (senderExtensions.length === 1 && !senderId)) && <label className="dcmsdk-field"><span className="dcmsdk-label">HTTP Sender extension</span><select className="dcmsdk-input" value={senderId} disabled={operationLocked} onChange={(event) => setSenderSelection(event.currentTarget.value)}><option value="">Select an HTTP Sender extension</option>{senderExtensions.map((row) => <option key={row.manager_id} value={row.manager_id}>{row.manager_id}</option>)}</select></label>}
+            {(senderExtensions.length > 1 || (senderExtensions.length === 1 && !senderId)) && <label className="dcmsdk-field"><span className="dcmsdk-label">HTTP Sender extension</span><select className="dcmsdk-input" value={senderId} disabled={operationLocked} onChange={(event) => authorization.setSenderId(event.currentTarget.value)}><option value="">Select an HTTP Sender extension</option>{senderExtensions.map((row) => <option key={row.manager_id} value={row.manager_id}>{row.manager_id}</option>)}</select></label>}
             {senderExtensions.length > 0 && !senderId && <p role="status">Select an HTTP Sender extension.</p>}
             {sender && <div>
               <p>Cloudflare API approval: <strong>{senderApproval}</strong></p>

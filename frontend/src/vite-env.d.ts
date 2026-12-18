@@ -9,3 +9,8 @@ interface ImportMetaEnv {
   readonly VITE_COMMANDER_OAUTH_MANAGER_ID?: string;
   readonly VITE_COMMANDER_SENDER_MANAGER_ID?: string;
 }
+
+declare module "*.py?raw" {
+  const source: string;
+  export default source;
+}
