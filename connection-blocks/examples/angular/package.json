@@ -1,0 +1,1 @@
+{"name":"cf-connection-angular-smoke","private":true,"type":"module","scripts":{"build":"ngc -p tsconfig.json"}}

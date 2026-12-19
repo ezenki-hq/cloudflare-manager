@@ -9,7 +9,7 @@
       @if (state().userSupplied) {
         <dc-cloudflare-api-request-form [draft]="state().draft" [disabled]="state().pending" [errors]="state().validationErrors" (draftChange)="updateDraft($event)" />
       } @else {
-        <section aria-label="Requested Cloudflare API permissions"><h3>Requested permissions</h3>@for (policy of state().requestSummary?.policies ?? []; track $index) {<p>{{policy.permissionGroups.map(x => 'name' in x ? x.name : x.id).join(', ')}} · {{policy.scope.type}}</p>}@for (error of state().validationErrors; track error) {<p role="alert">{{error}}</p>}</section>
+        <section aria-label="Requested Cloudflare API permissions"><h3>Requested permissions</h3><pre>{{requestSummary()}}</pre>@for (error of state().validationErrors; track error) {<p role="alert">{{error}}</p>}</section>
       }
       <button type="button" class="dcmsdk-button dcmsdk-button-primary" [disabled]="!state().canCreate" (click)="create()">Create Cloudflare API connection</button>
       <button type="button" class="dcmsdk-button dcmsdk-button-secondary" [disabled]="state().pending" (click)="retry()">Retry</button>

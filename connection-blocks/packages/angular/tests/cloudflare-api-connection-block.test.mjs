@@ -47,4 +47,52 @@ describe('Angular Cloudflare API connection block', () => {
     expect(fixture.componentInstance.data.connectionIds).toEqual([]);
     fixture.destroy();
   });
+  it('clears only a hydrated selection when Remove is clicked', async () => {
+    await TestBed.configureTestingModule({ imports: [Host] }).compileComponents();
+    const accountId = '0123456789abcdef0123456789abcdef';
+    const connection = { id: 'connection-1', resource: resource.id, manager: 'consumer', external: true, created_at: '', updated_at: '' };
+    const metadata = { version: 1, apiToken: 'private-token', tokenId: accountId, accountId, policies: [{ effect: 'allow', permission_groups: [{ id: accountId, name: 'Reader' }], resources: { [`com.cloudflare.api.account.${accountId}`]: '*' } }], authorizedResources: [{ type: 'account', accountId }], expiresAt: null };
+    const actionWire = { sendRPC: async ({ request, payload }) => {
+      if (request === 'getManager') return { ok: true, result: 'consumer' };
+      if (request === 'getResources') return { ok: true, result: { items: [resource], total: 1, limit: 50, offset: payload.offset ?? 0 } };
+      if (request === 'getConnections') return { ok: true, result: { items: [connection], total: 1, limit: 50, offset: payload.offset ?? 0 } };
+      if (request === 'getConnection') return { ok: true, result: { connection, config: { ...connection, metadata } } };
+      if (request === 'getResource') return { ok: true, result: { resource, config: { id: resource.id, manager: resource.manager, metadata: {} } } };
+      throw new Error(`Unexpected RPC ${request}`);
+    } };
+    const fixture = TestBed.createComponent(Host); fixture.componentInstance.wire = actionWire; fixture.componentInstance.data = { connectionIds: [connection.id] }; fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 10)); fixture.detectChanges();
+    const remove = fixture.nativeElement.querySelector('[aria-label="Remove connection-1"]');
+    expect(remove).not.toBeNull(); remove.click(); await new Promise((resolve) => setTimeout(resolve, 0)); fixture.detectChanges();
+    expect(fixture.componentInstance.data.connectionIds).toEqual([]);
+    fixture.destroy();
+  });
+  it('stores the verified created connection ID and removes only that selection', async () => {
+    const accountId = '0123456789abcdef0123456789abcdef';
+    const connection = { id: 'connection-1', resource: resource.id, manager: 'consumer', external: true, created_at: '', updated_at: '' };
+    const metadata = { version: 1, apiToken: 'private-token', tokenId: accountId, accountId, policies: [{ effect: 'allow', permission_groups: [{ id: accountId, name: 'Reader' }], resources: { [`com.cloudflare.api.account.${accountId}`]: '*' } }], authorizedResources: [{ type: 'account', accountId }], expiresAt: null };
+    let created = false;
+    const startInterface = vi.fn(async () => { created = true; return { close: Promise.resolve({ manager: 'owner', ok: true, result: { kind: 'created', resourceId: resource.id, connectionId: connection.id } }) }; });
+    const actionWire = { sendRPC: async ({ request, payload }) => {
+      if (request === 'getManager') return { ok: true, result: 'consumer' };
+      if (request === 'getResources') return { ok: true, result: { items: [resource], total: 1, limit: 50, offset: payload.offset ?? 0 } };
+      if (request === 'getConnections') return { ok: true, result: { items: created ? [connection] : [], total: created ? 1 : 0, limit: 50, offset: payload.offset ?? 0 } };
+      if (request === 'getConnection') return { ok: true, result: { connection, config: { ...connection, metadata } } };
+      if (request === 'getResource') return { ok: true, result: { resource, config: { id: resource.id, manager: resource.manager, metadata: {} } } };
+      throw new Error(`Unexpected RPC ${request}`);
+    }, startInterface };
+    const fixture = TestBed.createComponent(Host); fixture.componentInstance.wire = actionWire; fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 10)); fixture.detectChanges();
+    const input = fixture.nativeElement.querySelector('[aria-label="Permission group name"]');
+    input.value = 'DNS Read'; input.dispatchEvent(new Event('input', { bubbles: true })); fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 10)); fixture.detectChanges();
+    const create = [...fixture.nativeElement.querySelectorAll('button')].find((item) => item.textContent.includes('Create Cloudflare API connection'));
+    create.click(); await new Promise((resolve) => setTimeout(resolve, 20)); fixture.detectChanges();
+    expect(startInterface).toHaveBeenCalledOnce();
+    expect(fixture.componentInstance.data.connectionIds).toEqual([connection.id]);
+    const remove = fixture.nativeElement.querySelector('[aria-label="Remove connection-1"]');
+    expect(remove).not.toBeNull(); remove.click(); await new Promise((resolve) => setTimeout(resolve, 0)); fixture.detectChanges();
+    expect(fixture.componentInstance.data.connectionIds).toEqual([]);
+    fixture.destroy();
+  });
 });

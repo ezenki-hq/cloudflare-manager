@@ -38,6 +38,8 @@ The user selects a Cloudflare account, existing bucket, and—when available—a
 
 See the [Cloudflare Manager integration guide](CLOUDFLARE_MANAGER_INTEGRATION_GUIDE.md) for both resource contracts, extension setup, consumers, and revocation; the [multi-resource manager guide](docs/integrations/MULTI_RESOURCE_MANAGER_GUIDE.md) for request discovery and validation; and the [S3 connection standard](S3_RESOURCE_CONNECTION_GUIDE.md) for the unchanged portable S3 schema.
 
+Consumer SDK connection blocks for React, Vue, Svelte, and Angular are documented in [connection-blocks](connection-blocks/README.md). They use the optional `request` parameter to choose manager-supplied read-only settings or user-selected permissions and scopes.
+
 ## Existing installations
 
 The publisher cannot replace a manager's deployed interface redirect. A fresh manager can publish and open this static interface directly. Existing installations need an operator cutover to the hosted interface; the prior services and legacy records require separate handling. Publishing the new static interface does not remove old infrastructure or records automatically. See the publishing notes in the [Manager Interface Guide](docs/integrations/MANAGER_INTERFACE_GUIDE.md#publishing-a-built-manager-interface).

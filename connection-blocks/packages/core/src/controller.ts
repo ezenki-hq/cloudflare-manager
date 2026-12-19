@@ -26,7 +26,7 @@ export function createCloudflareApiBlockController(wire: Wire, onStateChange: (s
     onStateChange({ ...selectionState, userSupplied: options.request === undefined, draft, ...(requestSummary ? { requestSummary } : {}), validationErrors: errors, pending, canCreate: valid && !pending && !selectionState.loading && !!selectionState.resourceId && selectionState.canAdd });
   };
   const configure = (next: CloudflareApiConnectionBlockOptions) => {
-    const nextKey = JSON.stringify([next.request, next.resourceId, next.data.connectionIds]);
+    const nextKey = JSON.stringify([next.request, next.resourceId]);
     const changed = nextKey !== requestKey;
     options = next;
     if (changed) {

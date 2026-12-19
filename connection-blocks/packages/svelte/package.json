@@ -3,17 +3,17 @@
   "version": "0.1.0",
   "type": "module",
   "files": ["dist"],
-  "svelte": "./dist/CloudflareApiConnectionBlock.svelte",
+  "svelte": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
-    ".": { "types": "./dist/index.d.ts", "svelte": "./dist/CloudflareApiConnectionBlock.svelte", "import": "./dist/index.js" },
+    ".": { "types": "./dist/index.d.ts", "svelte": "./dist/index.js", "import": "./dist/index.js" },
     "./CloudflareApiConnectionBlock.svelte": "./dist/CloudflareApiConnectionBlock.svelte",
     "./CloudflareApiRequestForm.svelte": "./dist/CloudflareApiRequestForm.svelte"
   },
   "scripts": {
     "build": "svelte-package -i src -o dist",
     "typecheck": "svelte-check --tsconfig ./tsconfig.json",
-    "test": "vitest run src/CloudflareApiConnectionBlock.test.ts"
+    "test": "vitest run tests/CloudflareApiConnectionBlock.test.ts"
   },
   "dependencies": {
     "@ezenki/deploy-commander-cloudflare-api-connection-core": "0.1.0",

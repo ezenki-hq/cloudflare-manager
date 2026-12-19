@@ -1,0 +1,1 @@
+{"name":"cf-connection-svelte-smoke","private":true,"type":"module","scripts":{"build":"svelte-check --tsconfig ./tsconfig.json && vite build"}}

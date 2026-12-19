@@ -1,0 +1,1 @@
+{"name":"cf-connection-vue-smoke","private":true,"type":"module","scripts":{"build":"vue-tsc --noEmit -p tsconfig.json && vite build"}}

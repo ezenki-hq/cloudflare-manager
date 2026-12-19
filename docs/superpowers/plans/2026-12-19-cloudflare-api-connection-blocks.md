@@ -153,9 +153,9 @@ interface CloudflareApiBlockController {
 
 - [x] **Step 1: Add failing observable controller tests.** RED observed: both controller tests failed before controller export existed. Cover omitted/user mode, supplied read-only summary, invalid supplied request without fallback, and invalid initial draft while resource discovery still works.
 - [x] **Step 2: Implement controller state and request validity.** Added SDK selection controller binding with one selected ID, default auto-selection, optional request mode based only on `undefined`, schema validation, pending duplicate prevention, draft retention, retry, and lifecycle disposal.
-- [ ] **Step 3: Add deferred race tests and observe failure before guards.** Test `ignores_hydration_after_pin_change`, `ignores_child_after_request_change`, `ignores_child_after_request_omitted_or_invalidated`, `preserves_parent_selection_changed_during_create`, `ignores_old_wire_results_after_dispose`, `keeps_single_child_open_across_reconfigure`, and `does_not_erase_remove_suppression_on_equivalent_rerender`. Assert no obsolete callback/event, no second owner open, no credential in serialized states, and pending/loading recovers after child completion or read error.
+- [x] **Step 3: Add deferred race tests and observe failure before guards.** Observable tests cover late hydrated-detail failure after a pin change; child completion after a changed, omitted, or invalid request; parent selection changes during creation; stale reads after disposal; single-child enforcement across reconfiguration; and Remove suppression across controlled parent updates. They assert no stale error/selection callback, no second owner open, and preservation of current parent selection.
 - [x] **Step 4: Implement session invalidation and safe status.** Material request, pin, or selected-ID changes dispose and replace the SDK session; generation checks prevent obsolete reads from emitting. The outer controller gate prevents duplicate opens and locks user edits while pending. Selection state only contains verified sanitized summaries.
-- [x] **Step 5: Verify core behavior and build.** `npm --prefix connection-blocks run build:core`, full core test suite PASS (6 files, 19 tests), `npm --prefix connection-blocks run typecheck:core` PASS, and `git diff --check` PASS. Commit lifecycle controller.
+- [x] **Step 5: Verify core behavior and build.** Core build and typecheck PASS; full core test suite PASS (6 files, 26 tests), and `git diff --check` PASS. Commit lifecycle controller.
 
 ### Task 5: React Adapter and Request Form
 
@@ -165,7 +165,7 @@ interface CloudflareApiBlockController {
 
 - [x] **Step 1: Add failing real React interaction tests.** RED observed: component import failed before implementation. Tests cover omitted request user form, supplied read-only summary, and invalid supplied settings without fallback.
 - [x] **Step 2: Implement thin controller binding and accessible UI.** Added a lifecycle-bound shared controller, SDK ConfigurationSection/SectionStatus, selection/removal/retry states, editable policy/selector/scope/expiry controls, validation messages, and read-only request summary.
-- [x] **Step 3: Verify exports, interactions, declarations and build.** `npm --prefix connection-blocks run test:react` PASS (3 tests), `typecheck:react` PASS, `build:react` PASS. The package export resolves from dist and uses declared versioned core/SDK dependencies.
+- [x] **Step 3: Verify exports, interactions, declarations and build.** `test:react` PASS (4 tests), `typecheck:react` PASS, `build:react` PASS. The package export resolves from dist and uses declared versioned core/SDK dependencies.
 - [x] **Step 4: Commit the React adapter.**
 
 ### Task 6: Vue Adapter and Request Form
@@ -176,7 +176,7 @@ interface CloudflareApiBlockController {
 
 - [x] **Step 1: Add failing Vue runtime tests.** Real mounted-component tests cover omitted/supplied/invalid requests, exact two-policy account/R2 scope invocation, and cancellation retaining the draft without emitting selection data.
 - [x] **Step 2: Implement Vue bindings and equivalent controls.** Controller lifecycle/watch bindings use safe state only; editable fields live in `CloudflareApiRequestForm.vue`; Vue SDK `SectionStatus` is rendered.
-- [x] **Step 3: Verify declarations and behavior.** `test:vue` PASS (4 tests), `typecheck:vue` PASS, `build:vue` PASS (ESM and component declarations).
+- [x] **Step 3: Verify declarations and behavior.** `test:vue` PASS (6 tests), `typecheck:vue` PASS, `build:vue` PASS (ESM and component declarations).
 - [x] **Step 4: Commit the Vue adapter.** Commit recorded in git history.
 
 ### Task 7: Svelte Adapter and Request Form
@@ -187,7 +187,7 @@ interface CloudflareApiBlockController {
 
 - [x] **Step 1: Add failing Svelte 5 interaction tests.** Real Svelte runtime tests cover omitted/supplied/invalid requests, edited two-policy account/R2 scope invocation, and cancellation retaining the draft.
 - [x] **Step 2: Implement Svelte lifecycle/UI.** Svelte 5 runes/effects and teardown bind the shared controller; the SDK `SectionStatus`, shared request form and selection controls are rendered.
-- [x] **Step 3: Verify library-specific outputs.** `test:svelte` PASS (4 tests), `typecheck:svelte` PASS (0 diagnostics), `build:svelte` PASS with component source and declarations.
+- [x] **Step 3: Verify library-specific outputs.** `test:svelte` PASS (6 tests), `typecheck:svelte` PASS (0 diagnostics), `build:svelte` PASS with component source and declarations.
 - [x] **Step 4: Commit the Svelte adapter.** Commit recorded in git history.
 
 ### Task 8: Angular Adapter and Request Form
@@ -198,7 +198,7 @@ interface CloudflareApiBlockController {
 
 - [x] **Step 1: Add failing Angular runtime/template tests.** A compiled Angular host exercises the real standalone component in TestBed/JSDOM: omitted request, supplied summary, invalid request without fallback, and owner cancellation retaining edited request state.
 - [x] **Step 2: Implement standalone bindings and templates.** The standalone component uses SDK `ConfigurationSection`, `ConfigurationSectionBody`, and `SectionStatus`, with lifecycle disposal and a typed form output.
-- [x] **Step 3: Verify partial compilation and real template usage.** `test:angular` PASS (3 tests), `typecheck:angular` PASS with strict templates, and `build:angular` PASS producing ng-packagr partial-compilation FESM and declarations.
+- [x] **Step 3: Verify partial compilation and real template usage.** `test:angular` PASS (5 tests), `typecheck:angular` PASS with strict templates, and `build:angular` PASS producing ng-packagr partial-compilation FESM and declarations.
 - [x] **Step 4: Commit the Angular adapter.** Commit recorded in git history.
 
 ### Task 9: Packed Consumers, Documentation, and Full Verification
@@ -207,12 +207,12 @@ interface CloudflareApiBlockController {
 
 **Interfaces:** Workspace commands: `npm run test:core`, `test:react`, `test:vue`, `test:svelte`, `test:angular`, aggregate `test`, aggregate `typecheck`, ordered `build` (core before adapters), `pack`, `smoke`, and aggregate `verify`. Each framework-specific build/typecheck script is also callable independently. `pack` writes JSON metadata mapping all five names to actual tarball paths in `.artifacts/`; `smoke` installs those artifacts into copied examples outside the repository/workspace.
 
-- [ ] **Step 1: Add independent smoke examples and the smoke command entry point that fail before artifacts are built/packed.** Each imports the published adapter name and public stylesheet, uses the correct callback/event, and typechecks/builds both supplied and omitted request use. Vue/Svelte must compile their actual component files, and Angular must compile/link a real host template. Wrong shared event types should be caught by compilation; no ambient `any` shims for adapter modules. Run `npm --prefix connection-blocks run smoke` initially and require a clear missing-artifact failure.
-- [ ] **Step 2: Implement artifact packing and isolated installs.** Build packages, pack core and each adapter (Angular from generated package output), and create temporary consumer copies. In each consumer, explicitly install the core tarball and only that framework's adapter tarball, along with declared peer/runtime dependencies. Do not depend on workspace paths, source aliases, inherited NODE_PATH, or installing unrelated frameworks to mask undeclared dependencies. Compile/build all four consumers. Check package tar listings and exports/declarations, including Svelte source, Angular metadata, and CSS imports. Use an actually separate temp directory so Node cannot find repository node_modules by walking parents; clean temp artifacts after completion or preserve a failure path for inspection. Do not publish.
-- [ ] **Step 3: Write complete integration documentation.** Include install commands, supported versions, core-only owner install/build order, development/test/pack commands, all four framework examples for both optional-request behaviors, controlled state persistence, pinning, wire lifetime, default auto-selection/removal, explicit all-item scope requests, owner approval/cancellation, basic eligibility versus application-required grant checks, and owner-managed revocation. Show fresh preflight at Deploy, verify needed policies, and pass credentials through supported secret channels without console/browser-storage examples. Link the feature README from root README and the existing Cloudflare integration guide.
-- [ ] **Step 4: Run and record aggregate local verification once the final changes are ready.** Run `npm --prefix connection-blocks ci`, `npm --prefix connection-blocks run verify`, `npm --prefix frontend ci`, `npm --prefix frontend test -- --run`, `npm --prefix frontend run build`, and `git diff --check`. `verify` must include every framework's meaningful runtime tests/typecheck/build and packed consumer smoke. Also verify the documented core-only installation path can build the owner without framework adapter tooling; use a temporary clean checkout/copy for that path if the full workspace installation would mask dependencies. Record commands, pass/fail counts and any limitations below. Fix failures; do not claim completion from partial adapter coverage.
-- [ ] **Step 5: Audit the entire approved design and plan.** Map each spec section to completed task evidence; inspect the full diff for leftover `request="prompt"`, mode props, direct Cloudflare calls, accidental raw errors/config in UI state, unpublished source imports, generated artifacts in git, and implicit peer dependencies. Confirm no implementation task or verification remains unchecked unless a genuine blocker is documented. Add a live checklist: discover/pin resource, select existing connection, create with both request behaviors, cancel, remove selection, verify Deploy preflight and owner revocation. If no configured live Commander/Cloudflare environment exists, mark live verification unavailable; local completion must not imply a live check ran.
-- [ ] **Step 6: Commit documentation/packaging and complete the execution handoff.** Suggested message: `test: verify packaged Cloudflare API connection adapters`. Follow the finishing/verification skill at execution time and report actual tests, material limitations, and worktree merge status. If a worktree is unmerged, offer merging; do not assume it was merged.
+- [x] **Step 1: Add independent smoke examples and the smoke command entry point that fail before artifacts are built/packed.** Each example imports its published adapter and public stylesheet, and builds both supplied and omitted request use. Vue/Svelte compile actual components; Angular links a real host template. The missing-artifact error was exercised and is actionable.
+- [x] **Step 2: Implement artifact packing and isolated installs.** The packer creates core plus four adapter tarballs and checks their contents. Four separate temporary consumer directories install the core tarball and only their framework adapter tarball with required peers, then compile/build. The package map includes Svelte source and Angular metadata/declarations. No source aliases, `NODE_PATH`, legacy peer mode, test fixtures, or publication is used.
+- [x] **Step 3: Write complete integration documentation.** Feature README and root/Cloudflare guide links cover supported versions, install, core-only owner build, commands, both request behaviors in all frameworks, controlled selection, pinning, wire lifetime, removal, all-item intent, owner approval/cancellation, preflight/grants/secrets, and owner revocation.
+- [x] **Step 4: Run and record aggregate local verification once the final changes are ready.** Clean `npm ci` in `connection-blocks` and `npm run verify` PASS: all builds, 47 runtime tests, strict typechecks, five tarballs, four isolated consumer builds. Frontend `npm ci --install-links=true`, tests PASS (16 files/133 tests), production build PASS, and `git diff --check` PASS. A separate clean core-only owner copy at `/tmp/cf-api-owner-core-only-final` installed and built without adapter tooling. npm reported dependency audit findings; no broad automatic upgrade was applied.
+- [x] **Step 5: Audit the entire approved design and plan.** Confirmed one optional request contract, no sentinel/mode prop, no direct Cloudflare API client calls, sanitized state, packed public imports, no tracked generated output, and declared dependencies. Added the live checklist in the Cloudflare guide. Live Commander/Cloudflare verification is unavailable because no configured disposable target was provided; local tests do not claim live behavior.
+- [x] **Step 6: Commit documentation/packaging and complete the execution handoff.** Final changes committed on the feature branch. No worktree was used; the branch remains unmerged.
 
 ## Planning Self-Review
 
@@ -236,20 +236,21 @@ Self-review completed in Sol: spec sections covered, shared names/signatures che
 - Planning inspected local SDK 1.1.0 controller/types and published Vue/Svelte/Angular 1.1.0 package manifests/declarations. Angular uses different library output/API shapes; Task 8 accounts for those.
 - Planning used jcodemunch impact analysis for both contract parsers and repository context for connection testing patterns.
 - Task 1 complete on branch `2026-12-19-cloudflare-api-connection-blocks`; commit recorded in git history.
-- Task 6 Vue complete; 4 real component tests, strict vue-tsc, and Vite/declaration build passed.
-- Task 7 Svelte complete; 4 runtime tests, svelte-check (0 warnings/errors), and svelte-package build passed. Added explicit plain draft copying in core after a Svelte proxy clone failure.
-- Task 8 Angular complete; 3 TestBed/JSDOM runtime tests, strict ngc typecheck, and ng-packagr partial compilation build passed.
-- Task 9: pending packed consumer smoke tests, docs, final aggregate verification and spec audit.
+- Task 6 Vue complete; 6 real component tests, strict vue-tsc, and Vite/declaration build passed.
+- Task 7 Svelte complete; 6 runtime tests, svelte-check (0 warnings/errors), and svelte-package build passed. Added explicit plain draft copying in core after a Svelte proxy clone failure.
+- Task 8 Angular complete; 5 TestBed/JSDOM runtime tests, strict ngc typecheck, and ng-packagr partial compilation build passed.
+- Task 9 complete; clean install, aggregate local verification, package tar checks, four isolated packed consumer builds, documentation, and full design audit passed.
 - Task 5 complete; implementation commit is recorded in git history.
-- Task 5 verification: React 3 interaction tests, package typecheck/build, and full core suite (7 files, 22 tests) passed.
+- Task 5 verification: React 4 interaction tests, package typecheck/build, and full core suite (6 files, 26 tests) passed.
 - Task 4 complete; implementation commit is recorded in git history.
 - Task 2 follow-up: React integration exposed an empty-list page check regression; allow a valid empty page when `total` is zero. Full core tests pass after the fix.
-- Task 4 verification: core build/typecheck and 19 tests across 6 files passed, including delayed owner completion after request change.
+- Task 4 verification: core build/typecheck and 26 tests across 6 files passed, including deferred pin/request/disposal races, parent selection preservation, single owner invocation, and deliberate removal across rerender.
 - Task 4 follow-up discovered in Svelte: replace `structuredClone` on the framework-reactive draft with an explicit plain-data copy; the two-policy Svelte owner-invocation test now passes, and the full core suite remains green.
 - Task 3 complete; implementation commit is recorded in git history.
 - Task 3 verification: core build/typecheck and 16 tests across 5 files passed.
 - Task 2 complete; implementation commit is recorded in git history.
 - Task 2 verification: core build/typecheck and 9 tests across 3 files passed, including resource eligibility, malformed paging, identity validation, expiration, and safe errors.
 - Task 1 verification: core build, 3 contract tests, core typecheck, frontend lockfile install, 133 existing frontend tests, and production frontend build all passed.
-- Live Commander/Cloudflare verification: not attempted during planning; requires a configured target and explicit use of disposable authorized resources.
+- Task 9 final verification: clean workspace install; aggregate builds/tests/typechecks/pack/smoke passed with 47 runtime tests. Four isolated tarball consumers built. Frontend passed 16 test files / 133 tests and production build. The core-only owner install/build path passed from a clean temporary copy.
+- Live Commander/Cloudflare verification: unavailable; no configured disposable live target was provided. No live operations or npm publication were performed.
 - Worktree: none created; implementation is on a feature branch, not merged.

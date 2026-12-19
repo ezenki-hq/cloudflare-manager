@@ -111,6 +111,8 @@ Use a configured staging Commander and disposable Cloudflare account. Do not run
 6. Verify read-only object list/read succeeds and upload/overwrite/delete fail. Verify read-write object operations succeed and bucket administration remains unavailable.
 7. Simulate a lost token creation response and ambiguous Commander assignment. Confirm exact-name reconciliation, no write replay, and no premature revocation. Verify cleanup only after non-assignment is established.
 8. Cancel before confirmation and verify no token is created or connection assigned.
+9. For a consumer connection block, discover and pin an eligible Cloudflare API resource, select an existing consumer connection, create once with an omitted request, then create with a manager-supplied request; approve and cancel both owner flows.
+10. Verify Remove clears only selection, fresh Deploy preflight rejects expired/not-yet-valid connections, required policy checks succeed/fail as expected, and revocation remains in the Cloudflare API owner.
 
 Record any unavailable extension, account, jurisdiction, permission, or test resource as an unverified live case. Unit and recording-wire tests do not prove Cloudflare's effective scopes or real API behavior.
 
@@ -217,6 +219,39 @@ const endpoint = `https://${credential.accountId}${jurisdiction === "default" ? 
 ```
 
 Use only bucket scopes that the approved policy authorizes. The generic API resource does not change the portable [S3 resource connection standard](S3_RESOURCE_CONNECTION_GUIDE.md); an S3 consumer should continue requesting and validating the `s3` connection instead. See Cloudflare's [R2 token documentation](https://developers.cloudflare.com/r2/api/tokens/) for the credential derivation and jurisdiction endpoint behavior.
+
+### SDK consumer connection blocks
+
+The optional consumer blocks are in the independent [`connection-blocks/` workspace](connection-blocks/README.md). Install the core plus one of the React, Vue, Svelte, or Angular adapters. The host supplies its existing `wire` and controlled `{ connectionIds }` state; the block never creates or ends the wire. Each adapter supports a pinned `resourceId`, defaults `autoSelectSingleConnection` to true, and lets Remove clear selection without deleting or revoking the resource connection.
+
+There is one request parameter. If the manager supplies it, the block validates and displays those policies read-only before opening the Cloudflare API owner's existing `connect` interface. If the manager omits it or passes `undefined`, the user can select permission groups, expiration, and account/zone/R2 bucket scope. An invalid supplied value shows a validation error and never unlocks the user form. The owner still controls approval and cancellation; cancellation keeps the consumer's draft.
+
+All four frameworks and their event bindings are shown in the [connection block integration README](connection-blocks/README.md#framework-use). The request contract uses explicit `all: true` when every item in the selected account is intended. Omitting scope identities does not mean “all”.
+
+The blocks verify resource eligibility, connection ownership, resource identity, expiry, and the returned connection contract. These checks do not prove that a token grant covers every API call the application needs. Before Deploy, make a fresh authorized read and validate the granted policy list against the application's required operations:
+
+```ts
+import { preflightCloudflareApiConnection } from '@ezenki/deploy-commander-cloudflare-api-connection-core';
+
+const { resource, connection, credential } = await preflightCloudflareApiConnection(wire, connectionId, pinnedResourceId);
+if (!credential.policies.some((policy) => policy.permission_groups.some((group) => group.name === 'DNS Read'))) {
+  throw new Error('The selected connection lacks the required DNS permission');
+}
+// Pass credential through the host's supported deployment secret channel.
+// Do not log it, store it in browser storage, or return it in a public interface result.
+```
+
+The credential above is freshly read for immediate deployment use; fetch it again on the next Deploy rather than persisting it in ordinary application state. Remove only clears selection. Connection revocation remains the Cloudflare API owner's responsibility; use the owner's revoke flow below.
+
+For frontend owner development, the owner imports only the core contracts. Build the core package before independently installing/building the frontend:
+
+```sh
+npm --prefix connection-blocks ci
+npm --prefix connection-blocks run build:core
+npm --prefix frontend ci --install-links=true
+npm --prefix frontend test -- --run
+npm --prefix frontend run build
+```
 
 ### API connection revocation
 

@@ -5,15 +5,34 @@
   "type": "module",
   "workspaces": [
     "packages/core",
-    "packages/react"
+    "packages/react",
+    "packages/vue",
+    "packages/svelte",
+    "packages/angular"
   ],
   "scripts": {
     "build:core": "npm run build --workspace=@ezenki/deploy-commander-cloudflare-api-connection-core",
-    "test:core": "vitest run",
+    "test:core": "npm run build:core && vitest run",
     "typecheck:core": "npm run typecheck --workspace=@ezenki/deploy-commander-cloudflare-api-connection-core",
-    "build:react": "npm run build --workspace=@ezenki/deploy-commander-cloudflare-api-connection-react",
-    "typecheck:react": "npm run typecheck --workspace=@ezenki/deploy-commander-cloudflare-api-connection-react",
-    "test:react": "npm run test --workspace=@ezenki/deploy-commander-cloudflare-api-connection-react"
+    "build:react": "npm run build:core && npm run build --workspace=@ezenki/deploy-commander-cloudflare-api-connection-react",
+    "typecheck:react": "npm run build:core && npm run typecheck --workspace=@ezenki/deploy-commander-cloudflare-api-connection-react",
+    "test:react": "npm run build:core && npm run test --workspace=@ezenki/deploy-commander-cloudflare-api-connection-react",
+    "build:vue": "npm run build:core && npm run build --workspace=@ezenki/deploy-commander-cloudflare-api-connection-vue",
+    "typecheck:vue": "npm run build:core && npm run typecheck --workspace=@ezenki/deploy-commander-cloudflare-api-connection-vue",
+    "test:vue": "npm run build:core && npm run test --workspace=@ezenki/deploy-commander-cloudflare-api-connection-vue",
+    "build:svelte": "npm run build:core && npm run build --workspace=@ezenki/deploy-commander-cloudflare-api-connection-svelte",
+    "typecheck:svelte": "npm run build:core && npm run typecheck --workspace=@ezenki/deploy-commander-cloudflare-api-connection-svelte",
+    "test:svelte": "npm run build:core && npm run test --workspace=@ezenki/deploy-commander-cloudflare-api-connection-svelte",
+    "build:angular": "npm run build:core && npm run build --workspace=@ezenki/deploy-commander-cloudflare-api-connection-angular",
+    "typecheck:angular": "npm run build:core && npm run typecheck --workspace=@ezenki/deploy-commander-cloudflare-api-connection-angular",
+    "test:angular": "npm run build:core && npm run test --workspace=@ezenki/deploy-commander-cloudflare-api-connection-angular",
+    "test": "npm run test:core && npm run test:react && npm run test:vue && npm run test:svelte && npm run test:angular",
+    "typecheck": "npm run typecheck:core && npm run typecheck:react && npm run typecheck:vue && npm run typecheck:svelte && npm run typecheck:angular",
+    "build": "npm run build:core && npm run build:react && npm run build:vue && npm run build:svelte && npm run build:angular",
+    "pack": "npm run build && node scripts/pack.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "verify": "npm run build && npm run test && npm run typecheck && npm run pack:artifacts && npm run smoke",
+    "pack:artifacts": "node scripts/pack.mjs"
   },
   "devDependencies": {
     "typescript": "^5.9.3",

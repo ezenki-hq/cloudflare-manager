@@ -1,0 +1,1 @@
+{"name":"cf-connection-react-smoke","private":true,"type":"module","scripts":{"build":"tsc --noEmit -p tsconfig.json && vite build"}}
