@@ -128,7 +128,7 @@ interface CloudflareApiBlockController {
 
 **Interfaces:** Produces `createApiRequestDraft(): ApiRequestDraft`, `parseApiRequestDraft(draft: ApiRequestDraft): CloudflareApiConnectOptions`, `changeApiPolicyScope(policy: ApiPolicyDraft, scopeType: ApiPolicyDraft["scopeType"], scopeMode: ApiPolicyDraft["scopeMode"]): ApiPolicyDraft`, and `createCloudflareApiConsumerActions(wire: Wire, getRequest: () => CloudflareApiConnectOptions): ConnectionConsumerActions`. Compose Task 2's read actions with `requestConnection(resourceId)`; `getRequest()` must return a fresh validated snapshot or throw a safe validation error. The required SDK `deleteConnection` method rejects with a safe message directing users to owner-managed revocation; never expose a delete control or issue deletion RPCs.
 
-- [ ] **Step 1: Add failing draft and recording-interface tests.** Principal assertions:
+- [x] **Step 1: Add failing draft and recording-interface tests.** RED observed: all seven cases initially failed because draft and consumer action exports did not exist. Tests cover default draft, multi-policy exact scopes, scope transitions, invalid selectors, exact connect envelope, verified created response, cancellation/forged owner, and validation before invocation. Principal assertions:
 
   ```ts
   expect(createApiRequestDraft()).toMatchObject({
@@ -140,10 +140,10 @@ interface CloudflareApiBlockController {
   ```
 
   Cover account, zone and R2 bucket drafts; ID/name permission selectors; owner-selected/exact/all modes; all four jurisdictions; policy add/remove; exact item lists; no implicit wildcard; request limits; blank/invalid fields; future UTC expiration; and preserving policy separation. Completion cases: wrong responding owner/resource, unknown result kind/extra result fields, inaccessible or mismatched returned ID, invalid detail, explicit cancellation, and failed close. Run these tests and observe missing behavior failures.
-- [ ] **Step 2: Implement nonsecret draft conversion and scope transitions.** Empty optional text fields become omitted fields. Convert only the selected scope type/mode; clear incompatible zone IDs/buckets/all markers on transitions. Call the canonical request parser rather than maintaining another schema. Keep draft objects immutable at controller boundaries so UI edits cannot mutate a submitted snapshot.
-- [ ] **Step 3: Implement the exact owner invocation and verified result.** Re-read/validate the resource immediately before opening; validate `getRequest()` at that moment, not just on configure. Open `wire.startInterface({ manager: resource.manager, metadata: { action: "connect", resource: resource.id, metadata: request } })`. After child close, require matching owner and exact nonsecret `created`/`cancelled` union. For created, require matching resource ID, refresh consumer-scoped connection list, require the returned ID there, run fresh detail validation, and return sanitized `ConnectionRequestResult`. No successful result from a different caller/resource is accepted. No auto-reopen after ambiguous or failed close.
-- [ ] **Step 4: Verify request time and secret boundaries.** Add `revalidates_expiration_at_create` using a clock advanced past a formerly valid request; assert `startInterface` was not called. Add `does_not_echo_owner_private_error_details` with a token-bearing rejection; exposed error contains neither token nor raw details. Run `test:core` for these two files and `typecheck:core`.
-- [ ] **Step 5: Commit request/draft/invocation support.** Suggested message: `feat: request Cloudflare API connections through owner approval`.
+- [x] **Step 2: Implement nonsecret draft conversion and scope transitions.** Added immutable scope changes and canonical parsing with omitted optional values and preserved separate policies.
+- [x] **Step 3: Implement the exact owner invocation and verified result.** Revalidates resource and current request before opening; checks owner identity and exact result fields. Created results must appear in consumer-scoped reads and pass fresh detail validation. Delete action rejects with an owner-revocation message.
+- [x] **Step 4: Verify request time and secret boundaries.** `npm --prefix connection-blocks run build:core`, full `npm --prefix connection-blocks run test:core` PASS (5 files, 16 tests), and `npm --prefix connection-blocks run typecheck:core` PASS. Invalid requests do not open the owner; returned results contain no token.
+- [x] **Step 5: Commit request/draft/invocation support.**
 
 ### Task 4: Shared Block Controller and Stale Result Guards
 
@@ -236,7 +236,9 @@ Self-review completed in Sol: spec sections covered, shared names/signatures che
 - Planning inspected local SDK 1.1.0 controller/types and published Vue/Svelte/Angular 1.1.0 package manifests/declarations. Angular uses different library output/API shapes; Task 8 accounts for those.
 - Planning used jcodemunch impact analysis for both contract parsers and repository context for connection testing patterns.
 - Task 1 complete on branch `2026-12-19-cloudflare-api-connection-blocks`; commit recorded in git history.
-- Tasks 3–9: not started. Continue updating this evidence section and checkboxes as implementation proceeds.
+- Tasks 4–9: not started. Continue updating this evidence section and checkboxes as implementation proceeds.
+- Task 3 complete; implementation commit is recorded in git history.
+- Task 3 verification: core build/typecheck and 16 tests across 5 files passed.
 - Task 2 complete; implementation commit is recorded in git history.
 - Task 2 verification: core build/typecheck and 9 tests across 3 files passed, including resource eligibility, malformed paging, identity validation, expiration, and safe errors.
 - Task 1 verification: core build, 3 contract tests, core typecheck, frontend lockfile install, 133 existing frontend tests, and production frontend build all passed.
