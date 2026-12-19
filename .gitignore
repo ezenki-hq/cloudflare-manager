@@ -12,3 +12,7 @@ backend/bin/
 coverage/
 .worktrees/
 
+connection-blocks/**/dist/
+connection-blocks/.artifacts/
+connection-blocks/.smoke/
+connection-blocks/**/*.tsbuildinfo

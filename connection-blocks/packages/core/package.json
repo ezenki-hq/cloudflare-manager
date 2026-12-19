@@ -1,0 +1,12 @@
+{
+  "name": "@ezenki/deploy-commander-cloudflare-api-connection-core",
+  "version": "0.1.0",
+  "type": "module",
+  "files": ["dist"],
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
+    "./contracts": { "types": "./dist/contracts.d.ts", "import": "./dist/contracts.js" }
+  },
+  "scripts": { "build": "tsc -p tsconfig.json", "typecheck": "tsc -p tsconfig.json --noEmit" },
+  "dependencies": { "@ezenki/deploy-commander-installer-interface": "0.9.0", "@ezenki/deploy-commander-manager-sdk-core": "1.1.0" }
+}

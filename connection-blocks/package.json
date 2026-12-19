@@ -1,0 +1,13 @@
+{
+  "name": "cloudflare-api-connection-blocks",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": ["packages/core"],
+  "scripts": {
+    "build:core": "npm run build --workspace=@ezenki/deploy-commander-cloudflare-api-connection-core",
+    "test:core": "vitest run",
+    "typecheck:core": "npm run typecheck --workspace=@ezenki/deploy-commander-cloudflare-api-connection-core"
+  },
+  "devDependencies": { "typescript": "^5.9.3", "vitest": "^3.2.4" }
+}

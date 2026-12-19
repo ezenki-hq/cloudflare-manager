@@ -14,7 +14,8 @@
     "@ezenki/deploy-commander-manager-sdk-core": "1.1.0",
     "@ezenki/deploy-commander-manager-sdk-react": "1.1.0",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "@ezenki/deploy-commander-cloudflare-api-connection-core": "file:../connection-blocks/packages/core"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^6.9.1",
