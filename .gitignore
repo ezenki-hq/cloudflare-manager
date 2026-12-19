@@ -13,6 +13,7 @@ coverage/
 .worktrees/
 
 connection-blocks/**/dist/
+connection-blocks/**/.svelte-kit/
 connection-blocks/.artifacts/
 connection-blocks/.smoke/
 connection-blocks/**/*.tsbuildinfo
