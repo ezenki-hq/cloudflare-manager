@@ -3,11 +3,20 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "workspaces": ["packages/core"],
+  "workspaces": [
+    "packages/core",
+    "packages/react"
+  ],
   "scripts": {
     "build:core": "npm run build --workspace=@ezenki/deploy-commander-cloudflare-api-connection-core",
     "test:core": "vitest run",
-    "typecheck:core": "npm run typecheck --workspace=@ezenki/deploy-commander-cloudflare-api-connection-core"
+    "typecheck:core": "npm run typecheck --workspace=@ezenki/deploy-commander-cloudflare-api-connection-core",
+    "build:react": "npm run build --workspace=@ezenki/deploy-commander-cloudflare-api-connection-react",
+    "typecheck:react": "npm run typecheck --workspace=@ezenki/deploy-commander-cloudflare-api-connection-react",
+    "test:react": "npm run test --workspace=@ezenki/deploy-commander-cloudflare-api-connection-react"
   },
-  "devDependencies": { "typescript": "^5.9.3", "vitest": "^3.2.4" }
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  }
 }

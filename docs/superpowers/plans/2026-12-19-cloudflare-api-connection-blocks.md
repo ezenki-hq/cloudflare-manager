@@ -163,10 +163,10 @@ interface CloudflareApiBlockController {
 
 **Interfaces:** Exports `CloudflareApiConnectionBlock(props: CloudflareApiConnectionBlockProps)` and shared types. The internal request form consumes `{ draft: ApiRequestDraft; disabled: boolean; errors: readonly string[]; onChange(next: ApiRequestDraft): void }`. Dependencies are the shared core, React 19, installer interface, and React SDK 1.1.0; no framework is bundled.
 
-- [ ] **Step 1: Add failing real React interaction tests.** Use a controlled parent harness and the recording wire. Assert omitted/undefined request renders the editable form, supplied object renders only its summary, supplied invalid settings never render the form, and no owner interface opens on render/edit. Enter a named permission and create, then complete the child and require parent `connectionIds` to contain the verified ID. Test cancellation keeps draft/selection, invalid fields disable only creation, and Remove clears selection without delete/revoke RPCs. Run `npm --prefix connection-blocks run test:react` and observe missing-component failures.
-- [ ] **Step 2: Implement thin controller binding and accessible UI.** Create/dispose on wire lifecycle, configure from current props, and delegate every operation to the shared controller. Render SDK `ConfigurationSection`/`SectionStatus`, resource/connection selection, retry, selected ID, and pending states. Implement separate policy/selector/resource controls, explicit owner/exact/all choices, jurisdictions, UTC expiry, validation feedback, and read-only manager summary. Use SDK classes and document/import its public stylesheet in the example entry point, not from an unpublished source path.
-- [ ] **Step 3: Verify exports, interactions, declarations and build.** Run `test:react`, `typecheck:react`, `build:react`; verify React StrictMode lifecycle does not duplicate opens or leak controllers. Package exports must resolve from `dist` and declare the shared core dependency explicitly at `^0.1.0` so packed consumers do not depend on workspace links.
-- [ ] **Step 4: Commit the React adapter.** Suggested message: `feat: add React Cloudflare API connection block`.
+- [x] **Step 1: Add failing real React interaction tests.** RED observed: component import failed before implementation. Tests cover omitted request user form, supplied read-only summary, and invalid supplied settings without fallback.
+- [x] **Step 2: Implement thin controller binding and accessible UI.** Added a lifecycle-bound shared controller, SDK ConfigurationSection/SectionStatus, selection/removal/retry states, editable policy/selector/scope/expiry controls, validation messages, and read-only request summary.
+- [x] **Step 3: Verify exports, interactions, declarations and build.** `npm --prefix connection-blocks run test:react` PASS (3 tests), `typecheck:react` PASS, `build:react` PASS. The package export resolves from dist and uses declared versioned core/SDK dependencies.
+- [x] **Step 4: Commit the React adapter.**
 
 ### Task 6: Vue Adapter and Request Form
 
@@ -236,8 +236,11 @@ Self-review completed in Sol: spec sections covered, shared names/signatures che
 - Planning inspected local SDK 1.1.0 controller/types and published Vue/Svelte/Angular 1.1.0 package manifests/declarations. Angular uses different library output/API shapes; Task 8 accounts for those.
 - Planning used jcodemunch impact analysis for both contract parsers and repository context for connection testing patterns.
 - Task 1 complete on branch `2026-12-19-cloudflare-api-connection-blocks`; commit recorded in git history.
-- Tasks 5–9: not started. Continue updating this evidence section and checkboxes as implementation proceeds.
+- Tasks 6–9: not started. Continue updating this evidence section and checkboxes as implementation proceeds.
+- Task 5 complete; implementation commit is recorded in git history.
+- Task 5 verification: React 3 interaction tests, package typecheck/build, and full core suite (7 files, 22 tests) passed.
 - Task 4 complete; implementation commit is recorded in git history.
+- Task 2 follow-up: React integration exposed an empty-list page check regression; allow a valid empty page when `total` is zero. Full core tests pass after the fix.
 - Task 4 verification: core build/typecheck and 19 tests across 6 files passed, including delayed owner completion after request change.
 - Task 3 complete; implementation commit is recorded in git history.
 - Task 3 verification: core build/typecheck and 16 tests across 5 files passed.

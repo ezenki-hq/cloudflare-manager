@@ -14,8 +14,10 @@ async function readPages<T>(read: (offset: number) => Promise<{ items: T[]; tota
   let total = Number.POSITIVE_INFINITY;
   while (offset < total) {
     const page = await read(offset);
-    if (page.offset !== offset || !Number.isSafeInteger(page.total) || page.total < 0 || !page.items.length || offset + page.items.length > page.total)
-      throw new TypeError("Commander returned an invalid page");
+    if (page.offset !== offset || !Number.isSafeInteger(page.total) || page.total < 0)
+      throw new TypeError("Commander returned an invalid page offset or total");
+    if (!page.items.length && offset < page.total) throw new TypeError("Commander returned an empty page before its reported total");
+    if (offset + page.items.length > page.total) throw new TypeError("Commander returned more items than its reported total");
     for (const item of page.items) {
       const id = (item as { id?: unknown }).id;
       if (typeof id !== "string" || !id || seen.has(id)) throw new TypeError("Commander returned duplicate or invalid records");
