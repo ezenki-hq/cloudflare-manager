@@ -1,0 +1,13 @@
+<div class="space-y-4">
+  <label class="dcmsdk-field"><span class="dcmsdk-label">Account ID (optional)</span><input class="dcmsdk-input" aria-label="Account ID" [value]="draft.accountId" [disabled]="disabled" (input)="setAccountId($any($event.target).value)" /></label>
+  <label class="dcmsdk-field"><span class="dcmsdk-label">Expiration (optional, UTC)</span><input class="dcmsdk-input" aria-label="Expiration" type="datetime-local" [value]="draft.expiresAt ? draft.expiresAt.slice(0,16) : ''" [disabled]="disabled" (input)="setExpiry($any($event.target).value)" /></label>
+  @for (policy of draft.policies; track $index) {
+    <fieldset class="dcmsdk-field"><legend class="dcmsdk-label">Policy {{$index + 1}}</legend>
+      <label class="dcmsdk-field"><span class="dcmsdk-label">Permission group name</span><input class="dcmsdk-input" aria-label="Permission group name" [value]="policy.permissionGroups[0]?.value" [disabled]="disabled" (input)="changePolicy($index, {...policy, permissionGroups: [{kind: 'name', value: $any($event.target).value}]})" /></label>
+      <label class="dcmsdk-field"><span class="dcmsdk-label">Scope</span><select class="dcmsdk-input" aria-label="Scope" [value]="policy.scopeType" [disabled]="disabled" (change)="changePolicy($index, {...policy, scopeType: $any($event.target).value, scopeMode: 'owner', zoneIds: [], buckets: []})"><option value="account">Account</option><option value="zone">Zones</option><option value="r2-bucket">R2 buckets</option></select></label>
+      @if (policy.scopeType === 'zone' && policy.scopeMode === 'exact') {<label class="dcmsdk-field"><span class="dcmsdk-label">Zone IDs</span><input class="dcmsdk-input" aria-label="Zone IDs" [value]="policy.zoneIds.join(', ')" [disabled]="disabled" (input)="setZoneIds($index, $any($event.target).value)" /></label>}
+    </fieldset>
+  }
+  <button type="button" class="dcmsdk-button dcmsdk-button-secondary" [disabled]="disabled" (click)="addPolicy()">Add policy</button>
+  @for (error of errors; track error) {<p role="alert">{{error}}</p>}
+</div>
