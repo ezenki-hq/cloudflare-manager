@@ -2,11 +2,16 @@
 
 Cloudflare Manager publishes two independent external resources: **Cloudflare R2 S3** (`s3`, key `cloudflare-r2-s3`) and **Cloudflare API** (`cloudflare-api`, key `cloudflare-api`). Both expose `connect`. S3 advertises `cdn: supported`; individual buckets may or may not have an active CDN domain. API connections issue reviewed account-owned Cloudflare API tokens. Resource kind determines which request metadata and connection contract apply.
 
-This guide covers Cloudflare-specific setup. The portable resource and action contract is in the [multi-resource manager guide](docs/integrations/MULTI_RESOURCE_MANAGER_GUIDE.md) and [S3 resource connection standard](S3_RESOURCE_CONNECTION_GUIDE.md).
+This guide covers Cloudflare-specific setup and operation. For consumer implementation, use the dedicated [Cloudflare API resource integration guide](CLOUDFLARE_API_RESOURCE_INTEGRATION_GUIDE.md) or the [S3 resource connection standard](S3_RESOURCE_CONNECTION_GUIDE.md). The shared action envelope is described in the [multi-resource manager guide](docs/integrations/MULTI_RESOURCE_MANAGER_GUIDE.md).
+
+| Consumer needs | Resource | Integration guide |
+| --- | --- | --- |
+| Reviewed account, zone, or R2 API permissions | `cloudflare-api` | [API requests, connection blocks, and deployment checks](CLOUDFLARE_API_RESOURCE_INTEGRATION_GUIDE.md) |
+| Portable endpoint/bucket/access-key S3 credentials | `s3` | [S3 connection standard](S3_RESOURCE_CONNECTION_GUIDE.md) |
 
 ## Consumer request
 
-Discover a public resource summary from the Cloudflare Manager's resource list, verify its owner, external flag, kind, display name, and `cdn: supported` label, then open its published interface with the standard request envelope:
+For an S3 connection, discover a public resource summary from the Cloudflare Manager's resource list, verify its owner, external flag, kind, display name, and `cdn: supported` label, then open its published interface with the standard request envelope. For an API connection, use the [API consumer flow](CLOUDFLARE_API_RESOURCE_INTEGRATION_GUIDE.md#connect-without-a-framework-adapter); it requires no public CDN or action label.
 
 ```ts
 const child = await wire.startInterface({
@@ -40,7 +45,7 @@ The published interface uses the public Manager SDK and its wire lifecycle. It d
 
 ### OAuth extension
 
-Configure a public Cloudflare OAuth client in the OAuth extension. Register the exact HTTPS return URL in the extension and Cloudflare client. The interface accepts a configured client ID, HTTPS return URL, and two space-separated lists of exact OAuth scope IDs at build time. It shows a setup message and leaves resource registration available when those values are missing.
+Configure a public Cloudflare OAuth client in the OAuth extension. Register the exact HTTPS return URL in the extension and Cloudflare client. The interface accepts a configured client ID, HTTPS return URL, two S3 scope profiles, and a separate API scope profile at build time. It shows a setup message and leaves resource registration available when those values are missing. See the [environment variables](README.md#cloudflare-and-commander-setup).
 
 OAuth scope identifiers and permissions may change. Confirm the available IDs in Cloudflare's [`GET /oauth/scopes` catalog](https://developers.cloudflare.com/api/typescript/resources/iam/subresources/oauth_scopes/methods/list/) and test the extension's granted-scope response before publishing. The authorization profiles need enough access for the manager's operations below. Both profiles need credential lifecycle capabilities because even read-only object access requires issuing and later reconciling an account-owned token. For OAuth token provisioning, verify Cloudflare's `account_api_tokens:create` scope and the current account token list/create/delete requirements; do not assume that the S3 object's read-only permission makes the manager's setup OAuth profile read-only.
 
@@ -73,7 +78,7 @@ Cloudflare returns the new API token's one-time value on creation. The manager u
 
 The user chooses an OAuth extension and Sender extension when more than one candidate is available, authorizes the requested access profile, confirms Sender approval, then chooses an account, bucket, and eligible domain. The summary shows the endpoint, bucket, jurisdiction, object permissions, and selected domain before the user confirms **Create connection**. Credential generation happens only after that explicit confirmation.
 
-The standalone manager view registers the single logical S3 capability. If it finds the verified legacy Cloudflare provisioner resource, it offers explicit adoption. Adoption preserves that resource ID and unrelated metadata and labels while adding the current registration key, supported action, and `cdn: supported` label. It does not create a duplicate resource or modify buckets. If ownership, legacy markers, name, kind, or external status do not match, resolve the conflict in Commander instead of adopting it.
+The standalone manager view exposes separate S3 and API registrations. For the S3 registration, if it finds the verified legacy Cloudflare provisioner resource, it offers explicit adoption. Adoption preserves that resource ID and unrelated metadata and labels while adding the current registration key, supported action, and `cdn: supported` label. It does not create a duplicate resource or modify buckets. If ownership, legacy markers, name, kind, or external status do not match, resolve the conflict in Commander instead of adopting it.
 
 Bucket discovery supports the default, EU, US, and FedRAMP jurisdictions where Cloudflare exposes them to the account. Endpoint hostnames are jurisdiction-specific; every connection still uses S3 signing region `auto` and path-style addressing. A jurisdiction discovery error is shown separately so the user can retry while using other available buckets.
 
@@ -85,14 +90,15 @@ The published Commander interface contract does not expose a verified structured
 
 ## Build, publish, and cutover
 
-The maintained project lives in `frontend/`:
+The maintained owner interface lives in `frontend/` and imports the shared API contracts from `connection-blocks/packages/core`. From the repository root, build core before installing and building the owner:
 
 ```sh
-cd frontend
-npm ci
-npm test -- --run
-npm run build
-npm run publish:manager
+npm --prefix connection-blocks ci
+npm --prefix connection-blocks run build:core
+npm --prefix frontend ci --install-links=true
+npm --prefix frontend test -- --run
+npm --prefix frontend run build
+npm --prefix frontend run publish:manager
 ```
 
 The Vite build uses relative asset paths and outputs to `frontend/dist`. `frontend/deploy-commander.json` publishes that directory only. Build-time `VITE_` configuration is public interface configuration, never a secret.
@@ -117,6 +123,8 @@ Use a configured staging Commander and disposable Cloudflare account. Do not run
 Record any unavailable extension, account, jurisdiction, permission, or test resource as an unverified live case. Unit and recording-wire tests do not prove Cloudflare's effective scopes or real API behavior.
 
 ## Cloudflare API resource
+
+The dedicated [Cloudflare API resource integration guide](CLOUDFLARE_API_RESOURCE_INTEGRATION_GUIDE.md) covers discovery, SDK and direct-core flows, request limits, completion validation, connection configuration, and deployment permission checks. This section covers owner setup and lifecycle details.
 
 The **Cloudflare API** resource is an external `cloudflare-api` resource registered with key `cloudflare-api` and action `connect`. It does not replace or alter the `s3` resource. Requests use the same resource-ID envelope, but API requests have a separate strict metadata schema:
 
@@ -152,10 +160,10 @@ Supported scopes are:
 | --- | --- | --- |
 | `{ type: "account" }` | No child resource | This Cloudflare account |
 | `{ type: "zone", ids: ["<zone-id>"] }` | Each requested zone must still belong to the selected account | The exact zone IDs |
-| `{ type: "zone" }` | One or more discovered zones | Only the selected zone IDs |
+| `{ type: "zone" }` | Discovered zones or explicit all-zones approval | Selected zone IDs, or account-local all-zones grant after approval |
 | `{ type: "zone", all: true }` | Explicit approval of all zones in the chosen account | Account-local all-zones grant |
 | `{ type: "r2-bucket", buckets: [{ name, jurisdiction }] }` | Each requested bucket is rediscovered in its jurisdiction | Exact bucket identities |
-| `{ type: "r2-bucket" }` | One or more discovered buckets across supported jurisdictions | Only selected buckets |
+| `{ type: "r2-bucket" }` | Discovered buckets or explicit all-buckets approval | Selected buckets, or account-local all-buckets grant after approval |
 | `{ type: "r2-bucket", all: true }` | Explicit approval of all R2 buckets in the chosen account | Account-local all-buckets grant |
 
 Only the account, zone, and R2 bucket scope adapters are supported. Other resource families are rejected until the manager can validate their permission grammar, account ownership, and inventory. An explicit `all: true` never means every account accessible to the authorizer. Do not pass arbitrary Cloudflare resource keys or a user scope.
@@ -234,14 +242,18 @@ The blocks verify resource eligibility, connection ownership, resource identity,
 import { preflightCloudflareApiConnection } from '@ezenki/deploy-commander-cloudflare-api-connection-core';
 
 const { resource, connection, credential } = await preflightCloudflareApiConnection(wire, connectionId, pinnedResourceId);
-if (!credential.policies.some((policy) => policy.permission_groups.some((group) => group.name === 'DNS Read'))) {
-  throw new Error('The selected connection lacks the required DNS permission');
+const zoneKey = `com.cloudflare.api.account.zone.${requiredZoneId}`;
+if (credential.accountId !== requiredAccountId || !credential.policies.some((policy) =>
+  policy.permission_groups.some((group) => group.id === requiredPermissionGroupId) &&
+  policy.resources[zoneKey] === '*',
+)) {
+  throw new Error('The selected connection lacks the required permission on the exact zone');
 }
 // Pass credential through the host's supported deployment secret channel.
 // Do not log it, store it in browser storage, or return it in a public interface result.
 ```
 
-The credential above is freshly read for immediate deployment use; fetch it again on the next Deploy rather than persisting it in ordinary application state. Remove only clears selection. Connection revocation remains the Cloudflare API owner's responsibility; use the owner's revoke flow below.
+The required account, zone, and permission-group IDs above are application requirements. This example requires an exact zone grant; applications accepting all-zone grants must also validate the account-local nested resource shape. Check permission and resource in the same policy, as explained in the [deployment guide](CLOUDFLARE_API_RESOURCE_INTEGRATION_GUIDE.md#connection-configuration-and-deployment). The credential is freshly read for immediate deployment use; fetch it again on the next Deploy rather than persisting it in ordinary application state. Remove only clears selection. Connection revocation remains the Cloudflare API owner's responsibility; use the owner's revoke flow below.
 
 For frontend owner development, the owner imports only the core contracts. Build the core package before independently installing/building the frontend:
 

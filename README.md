@@ -6,14 +6,15 @@ The frontend uses the published Deploy Commander Manager SDK and interface wire.
 
 ## Requirements and local commands
 
-Use a current Node.js release supported by Vite, npm, and the Deploy Commander publisher CLI when publishing.
+Use a current Node.js release supported by Vite, npm, and the Deploy Commander publisher CLI when publishing. Build the shared core contracts before installing the owner frontend. Run these commands from the repository root:
 
 ```sh
-cd frontend
-npm ci
-npm test -- --run
-npm run build
-npm run publish:manager
+npm --prefix connection-blocks ci
+npm --prefix connection-blocks run build:core
+npm --prefix frontend ci --install-links=true
+npm --prefix frontend test -- --run
+npm --prefix frontend run build
+npm --prefix frontend run publish:manager
 ```
 
 The Vite build emits a static interface to `frontend/dist` with relative asset URLs. The publisher reads `frontend/deploy-commander.json` and publishes only that build directory. Supply the publisher's Commander credentials through its supported local environment configuration; do not commit credentials.
@@ -38,7 +39,7 @@ The user selects a Cloudflare account, existing bucket, and—when available—a
 
 See the [Cloudflare Manager integration guide](CLOUDFLARE_MANAGER_INTEGRATION_GUIDE.md) for both resource contracts, extension setup, consumers, and revocation; the [multi-resource manager guide](docs/integrations/MULTI_RESOURCE_MANAGER_GUIDE.md) for request discovery and validation; and the [S3 connection standard](S3_RESOURCE_CONNECTION_GUIDE.md) for the unchanged portable S3 schema.
 
-Consumer SDK connection blocks for React, Vue, Svelte, and Angular are documented in [connection-blocks](connection-blocks/README.md). They use the optional `request` parameter to choose manager-supplied read-only settings or user-selected permissions and scopes.
+For consuming the API resource from another manager, start with the [Cloudflare API resource integration guide](CLOUDFLARE_API_RESOURCE_INTEGRATION_GUIDE.md). It covers discovery, requests, verified completion, deployment grants, and revocation. Consumer SDK connection blocks for React, Vue, Svelte, and Angular are documented in [connection-blocks](connection-blocks/README.md). They use the optional `request` parameter to choose manager-supplied read-only settings or user-selected permissions and scopes.
 
 ## Existing installations
 

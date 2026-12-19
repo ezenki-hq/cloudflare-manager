@@ -1,5 +1,7 @@
 # Cloudflare API connection blocks
 
+For the resource contract, direct core integration, authorized completion, deployment permission checks, and revocation, see the [Cloudflare API resource integration guide](../CLOUDFLARE_API_RESOURCE_INTEGRATION_GUIDE.md).
+
 Install one framework adapter and pass the `Wire` owned by the host application. The optional `request` prop is the only mode switch: provide a validated Cloudflare API request to show manager settings read-only; omit it or pass `undefined` to let the user choose permissions and scopes. An invalid supplied request stays in manager mode and cannot fall back to user input.
 
 Packages are versioned together at `0.1.0`:

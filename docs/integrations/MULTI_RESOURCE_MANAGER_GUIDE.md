@@ -38,6 +38,8 @@ Require explicit confirmation immediately before creating provider credentials o
 
 ## Resource-specific contracts
 
+For `cloudflare-api`, use the [Cloudflare API resource integration guide](../../CLOUDFLARE_API_RESOURCE_INTEGRATION_GUIDE.md) for reviewed account/zone/R2 policies, the versioned API connection, optional-request SDK blocks, authorized completion, and deployment preflight. The [Cloudflare owner guide](../../CLOUDFLARE_MANAGER_INTEGRATION_GUIDE.md) covers OAuth/Sender configuration and token revocation.
+
 Use the companion [S3 resource connection guide](S3_RESOURCE_CONNECTION_GUIDE.md) for the standard `s3` kind, `connect` metadata, permission semantics, and provider-independent connection shape. Keep provider-specific API calls, OAuth scope IDs, endpoint mappings, and credential lifecycle details in the provider integration guide.
 
 The owner and consumer should test the complete recording-wire round trip: resource discovery, request validation, explicit confirmation, assignment, owner response, consumer-scoped connection read, and cancellation. Local recordings establish wire behavior; they do not establish live provider permissions or API availability.

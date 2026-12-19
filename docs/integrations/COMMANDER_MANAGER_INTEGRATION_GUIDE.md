@@ -6,6 +6,17 @@ manager API, installer runs, deployment networking, and manager redirects.
 The Commander manager UUID, Commander resource UUID, requesting-manager UUID,
 and run UUID are different values; keep those distinctions throughout.
 
+For the Cloudflare Manager's `cloudflare-api` resource, use the dedicated
+[Cloudflare API resource integration guide](../../CLOUDFLARE_API_RESOURCE_INTEGRATION_GUIDE.md)
+and [Cloudflare owner setup guide](../../CLOUDFLARE_MANAGER_INTEGRATION_GUIDE.md).
+That resource uses `action: "connect"` with a registered resource UUID and
+returns a connection ID for an authorized read. Its React, Vue, Svelte, and
+Angular blocks accept one optional `request`: supplied settings are read-only;
+omission lets the user configure the request. See the
+[connection block guide](../../connection-blocks/README.md) for those bindings.
+The Commander bootstrap approval flow below retains its own contract and
+version requirements.
+
 ## Lifecycle at a glance
 
 1. Commander registers an agent and ensures its reserved `commander` manager
