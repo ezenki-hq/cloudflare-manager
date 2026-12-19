@@ -1,0 +1,36 @@
+{
+  "name": "@ezenki/deploy-commander-cloudflare-api-connection-svelte",
+  "version": "0.1.0",
+  "type": "module",
+  "files": ["dist"],
+  "svelte": "./dist/CloudflareApiConnectionBlock.svelte",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "svelte": "./dist/CloudflareApiConnectionBlock.svelte", "import": "./dist/index.js" },
+    "./CloudflareApiConnectionBlock.svelte": "./dist/CloudflareApiConnectionBlock.svelte",
+    "./CloudflareApiRequestForm.svelte": "./dist/CloudflareApiRequestForm.svelte"
+  },
+  "scripts": {
+    "build": "svelte-package -i src -o dist",
+    "typecheck": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "vitest run src/CloudflareApiConnectionBlock.test.ts"
+  },
+  "dependencies": {
+    "@ezenki/deploy-commander-cloudflare-api-connection-core": "0.1.0",
+    "@ezenki/deploy-commander-manager-sdk-svelte": "1.1.0",
+    "@ezenki/deploy-commander-manager-sdk-core": "1.1.0",
+    "@ezenki/deploy-commander-installer-interface": "0.9.0"
+  },
+  "peerDependencies": { "svelte": ">=5.20.0 <6" },
+  "devDependencies": {
+    "svelte": "^5.0.0",
+    "svelte-check": "^4.0.0",
+    "@sveltejs/package": "^2.5.8",
+    "@sveltejs/vite-plugin-svelte": "^5.0.0",
+    "@testing-library/svelte": "^5.2.0",
+    "vite": "^6.4.0",
+    "vitest": "^3.2.7",
+    "typescript": "^5.9.3",
+    "jsdom": "^27.0.0"
+  }
+}

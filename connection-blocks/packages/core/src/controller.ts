@@ -49,7 +49,21 @@ export function createCloudflareApiBlockController(wire: Wire, onStateChange: (s
   };
   return {
     configure,
-    setDraft(next) { if (pending) return; draft = structuredClone(next); emit(); },
+    setDraft(next) {
+      if (pending) return;
+      draft = {
+        accountId: next.accountId,
+        expiresAt: next.expiresAt,
+        policies: next.policies.map((policy) => ({
+          permissionGroups: policy.permissionGroups.map((selector) => ({ kind: selector.kind, value: selector.value })),
+          scopeType: policy.scopeType,
+          scopeMode: policy.scopeMode,
+          zoneIds: [...policy.zoneIds],
+          buckets: policy.buckets.map((bucket) => ({ name: bucket.name, jurisdiction: bucket.jurisdiction })),
+        })),
+      };
+      emit();
+    },
     chooseResource(id) { selection?.chooseResource(id); },
     select(id) { selection?.select(id); },
     remove(id) { selection?.remove(id); },

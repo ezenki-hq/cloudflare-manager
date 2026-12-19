@@ -245,6 +245,7 @@ Self-review completed in Sol: spec sections covered, shared names/signatures che
 - Task 4 complete; implementation commit is recorded in git history.
 - Task 2 follow-up: React integration exposed an empty-list page check regression; allow a valid empty page when `total` is zero. Full core tests pass after the fix.
 - Task 4 verification: core build/typecheck and 19 tests across 6 files passed, including delayed owner completion after request change.
+- Task 4 follow-up discovered in Svelte: replace `structuredClone` on the framework-reactive draft with an explicit plain-data copy; the two-policy Svelte owner-invocation test now passes, and the full core suite remains green.
 - Task 3 complete; implementation commit is recorded in git history.
 - Task 3 verification: core build/typecheck and 16 tests across 5 files passed.
 - Task 2 complete; implementation commit is recorded in git history.
