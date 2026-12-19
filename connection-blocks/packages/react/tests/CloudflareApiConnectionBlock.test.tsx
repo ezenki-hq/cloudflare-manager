@@ -50,7 +50,7 @@ describe("React Cloudflare API connection block", () => {
     await fireEvent.click(create);
     await waitFor(() => expect(changes).toHaveBeenCalledWith({ connectionIds: ["connection-1"] }));
     expect(startInterface).toHaveBeenCalledOnce();
-    await fireEvent.click(screen.getByRole("button", { name: "Remove connection-1" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Remove connection-1" }));
     await waitFor(() => expect(changes).toHaveBeenLastCalledWith({ connectionIds: [] }));
   });
 });
