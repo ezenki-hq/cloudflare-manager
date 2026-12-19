@@ -44,7 +44,7 @@ Use Manager SDK core/adapters 1.1.0 and installer interface 0.9.0 as the tested 
 All adapters expose the same behavior through their framework's normal props/events:
 
 - `wire`: required consumer-owned installer-interface wire. The block never creates or ends it.
-- `request`: required `CloudflareApiConnectOptions | "prompt"`. There is no implicit empty request because the owner requires at least one permission policy.
+- `request?: CloudflareApiConnectOptions`: optional manager-supplied settings. When supplied, use the validated object and show its read-only summary. When omitted or `undefined`, show the user selection form. There is no separate mode parameter or string sentinel. A supplied invalid object is a validation error and must not silently fall back to user selection. The final request sent to the owner always requires at least one permission policy.
 - `data`: required `{ connectionIds: readonly string[] }`, initially empty or hydrated from the consumer's settings.
 - `onDataChange` in React/Svelte, `data-change` in Vue, and `dataChange` in Angular: emit the next selection for the parent to feed back and persist if desired.
 - `resourceId`: optional pin to one registered Cloudflare API resource UUID.
@@ -78,7 +78,15 @@ The owner still lets the operator choose an account, choose zones/buckets when t
 
 ## User-supplied mode
 
-`request="prompt"` renders a structured form within the connection block. The consuming manager sets the mode; users cannot toggle a manager-supplied request into an editable request.
+Omitting `request` renders a structured form within the connection block. The consuming manager chooses the behavior by supplying or omitting this one optional parameter; users cannot toggle a manager-supplied request into an editable request.
+
+```tsx
+<CloudflareApiConnectionBlock
+  wire={wire}
+  data={data}
+  onDataChange={setData}
+/>
+```
 
 The prompt has an optional account ID; an editable list of separate policies; one or more permission selectors per policy, each using either an exact name or an ID; account, zone, or R2 bucket scope; and optional expiration. Start with one policy, one blank permission selector, account scope, and no expiration. No permission or wildcard is preselected.
 
@@ -133,7 +141,7 @@ The feature README documents package installation, supported peer versions, buil
 
 Core recording-wire tests cover eligible discovery/pinning, full pagination, consumer scoping, request envelope and separate policies, validation before invocation, child responder identity, cancellation, malformed and forged success results, authorized completion read, invalid/expired/not-yet-valid metadata, nonsecret emitted state, duplicate-create prevention, stale reads and child completions, selected-ID hydration, deliberate removal after auto-selection, and disposal. Never assert only implementation internals where observable behavior can be tested.
 
-Adapter interaction tests in each actual framework cover manager summary versus prompt rendering, request-form editing and conversion, invalid creation, successful selection emission, cancellation preservation, and Remove. Build and typecheck each adapter, including Angular's library compilation and a real consumer template. Pack every package and smoke-build consumer examples using the packed artifacts so undeclared workspace dependencies, missing styles/source/metadata, declaration errors, and framework import problems are caught.
+Adapter interaction tests in each actual framework cover supplied request summary versus omitted/undefined request form, invalid supplied settings without fallback, request-form editing and conversion, invalid creation, successful selection emission, cancellation preservation, and Remove. Build and typecheck each adapter, including Angular's library compilation and a real consumer template. Pack every package and smoke-build consumer examples using the packed artifacts so undeclared workspace dependencies, missing styles/source/metadata, declaration errors, and framework import problems are caught.
 
 Run the existing frontend tests and production build after contract extraction, including S3 regressions. Compare the delivered implementation against the entire approved plan before claiming completion. Local recordings/builds do not establish live Commander/Cloudflare behavior; preserve a live owner/consumer smoke checklist and state if it was unavailable.
 
