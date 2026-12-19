@@ -1,6 +1,6 @@
 # Cloudflare API connection blocks
 
-Status: proposed; awaiting user approval. Planning is in Sol. Implementation must wait for the user to switch to Luna after the implementation plan is ready.
+Status: approved by the user on 2026-12-19, including the optional `request` parameter. Planning is in Sol. Implementation must wait for the user to switch to Luna after the implementation plan is ready.
 
 ## Intent and scope
 
