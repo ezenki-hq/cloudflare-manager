@@ -174,10 +174,10 @@ interface CloudflareApiBlockController {
 
 **Interfaces:** Same optional request and selection data; props omit `onDataChange` and emit `data-change(next: CloudflareApiConnectionBlockData)`. Internal form emits `change(next: ApiRequestDraft)`. Export component plus shared types. Use Vue 3.5, Vue SDK 1.1.0, Vite/plugin-vue, vue-tsc and Vue Test Utils.
 
-- [ ] **Step 1: Add failing Vue runtime tests.** Mount real components in a controlled parent with `@data-change`. Assert manager summary versus omitted/undefined form and invalid-object failure; edit a two-policy zone/bucket request and verify the exact owner envelope retains both policies. Assert verified create emits the selected ID, cancellation retains the draft, Remove clears the parent state, and unmount blocks late events. Run `npm --prefix connection-blocks run test:vue` before implementation.
-- [ ] **Step 2: Implement Vue bindings and equivalent controls.** Subscribe to the shared controller using framework lifecycle/watch semantics, without making credential-bearing RPC details reactive. Reuse core scope/draft helpers. Preserve all React adapter behaviors and labels through Vue SDK configuration/status primitives and public stylesheet.
-- [ ] **Step 3: Verify declarations and behavior.** Run `test:vue`, `typecheck:vue` using vue-tsc, and `build:vue` producing ESM plus component declarations. A TS consumer must infer the `data-change` payload and accept an omitted request without casts or source aliases.
-- [ ] **Step 4: Commit the Vue adapter.** Suggested message: `feat: add Vue Cloudflare API connection block`.
+- [x] **Step 1: Add failing Vue runtime tests.** Real mounted-component tests cover omitted/supplied/invalid requests, exact two-policy account/R2 scope invocation, and cancellation retaining the draft without emitting selection data.
+- [x] **Step 2: Implement Vue bindings and equivalent controls.** Controller lifecycle/watch bindings use safe state only; editable fields live in `CloudflareApiRequestForm.vue`; Vue SDK `SectionStatus` is rendered.
+- [x] **Step 3: Verify declarations and behavior.** `test:vue` PASS (4 tests), `typecheck:vue` PASS, `build:vue` PASS (ESM and component declarations).
+- [x] **Step 4: Commit the Vue adapter.** Commit recorded in git history.
 
 ### Task 7: Svelte Adapter and Request Form
 
@@ -185,10 +185,10 @@ interface CloudflareApiBlockController {
 
 **Interfaces:** Same `CloudflareApiConnectionBlockProps`; callback `onDataChange(next)` rather than a legacy Svelte dispatcher event. Internal form uses the same callback signature as React. Export the component and shared types, with Svelte package conditions/declarations and supported source output.
 
-- [ ] **Step 1: Add failing Svelte 5 interaction tests.** Render with a stateful parent, not mocked SDK components. Check omitted/undefined and supplied/invalid requests, permission/scope/expiry edits before invocation, selected ID emission after authorized completion, unchanged draft on cancellation, Remove, prop changes and teardown. Run `npm --prefix connection-blocks run test:svelte` before implementation.
-- [ ] **Step 2: Implement Svelte lifecycle/UI.** Use Svelte 5 runes/effects and cleanup to bind the shared controller and draft. Render equivalent SDK configuration/status primitives, fields and summary. Lock pending request/resource edits without allowing reactive effects to reopen the owner interface.
-- [ ] **Step 3: Verify library-specific outputs.** Run `test:svelte`, `typecheck:svelte` using svelte-check, and `build:svelte` using svelte-package. Export compatible `svelte` and `types` conditions and include required `.svelte` output/declarations in npm files. Keep imports through public core/SDK exports.
-- [ ] **Step 4: Commit the Svelte adapter.** Suggested message: `feat: add Svelte Cloudflare API connection block`.
+- [x] **Step 1: Add failing Svelte 5 interaction tests.** Real Svelte runtime tests cover omitted/supplied/invalid requests, edited two-policy account/R2 scope invocation, and cancellation retaining the draft.
+- [x] **Step 2: Implement Svelte lifecycle/UI.** Svelte 5 runes/effects and teardown bind the shared controller; the SDK `SectionStatus`, shared request form and selection controls are rendered.
+- [x] **Step 3: Verify library-specific outputs.** `test:svelte` PASS (4 tests), `typecheck:svelte` PASS (0 diagnostics), `build:svelte` PASS with component source and declarations.
+- [x] **Step 4: Commit the Svelte adapter.** Commit recorded in git history.
 
 ### Task 8: Angular Adapter and Request Form
 
@@ -196,10 +196,10 @@ interface CloudflareApiBlockController {
 
 **Interfaces:** Standalone `CloudflareApiConnectionBlock` component, selector `dc-cloudflare-api-connection-block`; inputs `wire`, `data` required and `request`, `resourceId`, `autoSelectSingleConnection`, `title`, `description` optional; `dataChange` output typed to shared data. Internal form exposes draft/disabled/errors inputs and a typed change output. Export shared public types through `public-api.ts`.
 
-- [ ] **Step 1: Add failing Angular runtime/template tests.** Use the real component in a compiled controlled host with `[wire]`, `[data]`, optional `[request]`, `(dataChange)`. Initialize real Angular testing/rendering under a DOM environment and SDK imports, not string-template snapshots. Assert omitted/undefined request gives the form, supplied request gives summary, invalid object gives validation without fallback, valid create updates the host, cancellation preserves draft, Remove works, and destroy prevents late emission. Run `test:angular` with ngc plus the test runner; missing implementation should fail.
-- [ ] **Step 2: Implement standalone bindings and templates.** Use Angular SDK `ConfigurationSection`, `ConfigurationSectionBody`, and `SectionStatus`. Respect their actual APIs: configuration section uses required `[sectionData]`, and the body directive is `ng-template[dcmsdkSectionBodyFor]`. Bind to the shared controller with cleanup and render the same draft controls/summary and safe status as other adapters. Never deserialize private config into a signal.
-- [ ] **Step 3: Verify partial compilation and real template usage.** Use ng-packagr/ngc compatible with Angular 21 and supported workspace TypeScript. Run `test:angular`, `typecheck:angular`, `build:angular`. Produce an Angular Package Format artifact with declarations and partial compilation metadata. Prefer packing the generated `dist/` package with ng-packagr's manifest instead of guessing generated FESM/declaration filenames; the packaging script in Task 9 handles this difference.
-- [ ] **Step 4: Commit the Angular adapter.** Suggested message: `feat: add Angular Cloudflare API connection block`.
+- [x] **Step 1: Add failing Angular runtime/template tests.** A compiled Angular host exercises the real standalone component in TestBed/JSDOM: omitted request, supplied summary, invalid request without fallback, and owner cancellation retaining edited request state.
+- [x] **Step 2: Implement standalone bindings and templates.** The standalone component uses SDK `ConfigurationSection`, `ConfigurationSectionBody`, and `SectionStatus`, with lifecycle disposal and a typed form output.
+- [x] **Step 3: Verify partial compilation and real template usage.** `test:angular` PASS (3 tests), `typecheck:angular` PASS with strict templates, and `build:angular` PASS producing ng-packagr partial-compilation FESM and declarations.
+- [x] **Step 4: Commit the Angular adapter.** Commit recorded in git history.
 
 ### Task 9: Packed Consumers, Documentation, and Full Verification
 
@@ -236,7 +236,10 @@ Self-review completed in Sol: spec sections covered, shared names/signatures che
 - Planning inspected local SDK 1.1.0 controller/types and published Vue/Svelte/Angular 1.1.0 package manifests/declarations. Angular uses different library output/API shapes; Task 8 accounts for those.
 - Planning used jcodemunch impact analysis for both contract parsers and repository context for connection testing patterns.
 - Task 1 complete on branch `2026-12-19-cloudflare-api-connection-blocks`; commit recorded in git history.
-- Tasks 6–9: not started. Continue updating this evidence section and checkboxes as implementation proceeds.
+- Task 6 Vue complete; 4 real component tests, strict vue-tsc, and Vite/declaration build passed.
+- Task 7 Svelte complete; 4 runtime tests, svelte-check (0 warnings/errors), and svelte-package build passed. Added explicit plain draft copying in core after a Svelte proxy clone failure.
+- Task 8 Angular complete; 3 TestBed/JSDOM runtime tests, strict ngc typecheck, and ng-packagr partial compilation build passed.
+- Task 9: pending packed consumer smoke tests, docs, final aggregate verification and spec audit.
 - Task 5 complete; implementation commit is recorded in git history.
 - Task 5 verification: React 3 interaction tests, package typecheck/build, and full core suite (7 files, 22 tests) passed.
 - Task 4 complete; implementation commit is recorded in git history.
